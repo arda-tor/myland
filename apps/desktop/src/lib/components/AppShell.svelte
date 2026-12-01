@@ -1,10 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { Button, StatusBadge } from '@myland/ui';
   import ServiceIcon from './ServiceIcon.svelte';
   import { defaultModuleRegistry, type PersonalServiceId, type ShellRoute } from '../modules/registry.js';
   import type { MyLandAppStore } from '../state/appStore.svelte.js';
-  import { daysUntil, formatClockTime, formatFullTurkishDate } from '../utils/dates.js';
+  import { daysUntil, formatFullTurkishDate } from '../utils/dates.js';
 
   interface Props {
     store: MyLandAppStore;
@@ -33,6 +32,13 @@
     documents: 'Belgeler',
   };
 
+  const SERVICE_SHORTCUTS: Record<PersonalServiceId, string> = {
+    tasks: 'G T',
+    notes: 'G N',
+    finance: 'G F',
+    documents: 'G B',
+  };
+
   const activeBreadcrumb = $derived(ROUTE_TITLES[store.route]);
 
   const serviceCounters = $derived.by<Record<PersonalServiceId, number>>(() => {
@@ -55,17 +61,6 @@
       documents: expiringDocs,
     };
   });
-
-  const totalCachedRecords = $derived(
-    store.tasks.length +
-      store.habits.length +
-      store.notes.length +
-      store.transactions.length +
-      store.subscriptions.length +
-      store.documents.length
-  );
-
-  const lastSyncClock = $derived(formatClockTime(store.syncStatus.last_synced_at));
 </script>
 
 <div class="shell {store.sidebarCollapsed ? 'shell--collapsed' : ''}">
@@ -89,13 +84,16 @@
         class="rail-toggle"
         aria-label={store.sidebarCollapsed ? 'Kenar çubuğunu genişlet' : 'Kenar çubuğunu daralt'}
         aria-expanded={!store.sidebarCollapsed}
-        title={store.sidebarCollapsed ? 'Genişlet ([)' : 'Daralt ([)'}
+        title={store.sidebarCollapsed ? 'Kenar çubuğunu genişlet' : 'Kenar çubuğunu daralt'}
         onclick={() => store.toggleSidebar()}
       >
         <ServiceIcon
           name={store.sidebarCollapsed ? 'panel-left-open' : 'panel-left-close'}
           size={18}
         />
+        {#if store.showShortcutHints && !store.sidebarCollapsed}
+          <kbd class="rail-kbd rail-kbd--tiny">[</kbd>
+        {/if}
       </button>
     </div>
 
@@ -106,7 +104,7 @@
         disabled={store.isOfflineReadOnly}
         title={store.isOfflineReadOnly
           ? 'Çevrimdışı salt okunur modda kapalı'
-          : 'Hızlı kayıt ekle (C)'}
+          : 'Hızlı kayıt ekle'}
         aria-label="Hızlı kayıt ekle"
         onclick={() => store.focusQuickCapture()}
       >
@@ -116,7 +114,7 @@
             <span>Hızlı Ekle</span>
           {/if}
         </span>
-        {#if !store.sidebarCollapsed}
+        {#if store.showShortcutHints && !store.sidebarCollapsed}
           <kbd class="rail-kbd">C</kbd>
         {/if}
       </button>
@@ -132,7 +130,7 @@
             type="button"
             class="nav-item {store.route === 'dashboard' ? 'nav-item--active' : ''}"
             aria-current={store.route === 'dashboard' ? 'page' : undefined}
-            title="Ana Panel (G D)"
+            title="Ana Panel"
             onclick={() => store.navigate('dashboard')}
           >
             <span class="nav-item__left">
@@ -141,7 +139,7 @@
                 <span>Ana Panel</span>
               {/if}
             </span>
-            {#if !store.sidebarCollapsed}
+            {#if store.showShortcutHints && !store.sidebarCollapsed}
               <kbd class="rail-kbd">G D</kbd>
             {/if}
           </button>
@@ -150,7 +148,7 @@
             type="button"
             class="nav-item {store.route === 'services' ? 'nav-item--active' : ''}"
             aria-current={store.route === 'services' ? 'page' : undefined}
-            title="Hizmetler (G H)"
+            title="Hizmetler"
             onclick={() => store.navigate('services')}
           >
             <span class="nav-item__left">
@@ -159,7 +157,7 @@
                 <span>Hizmetler</span>
               {/if}
             </span>
-            {#if !store.sidebarCollapsed}
+            {#if store.showShortcutHints && !store.sidebarCollapsed}
               <kbd class="rail-kbd">G H</kbd>
             {/if}
           </button>
@@ -187,12 +185,17 @@
                 {/if}
               </span>
               {#if !store.sidebarCollapsed}
-                <span
-                  class="nav-counter tabular {service.id === 'documents' && count > 0
-                    ? 'nav-counter--warn'
-                    : ''}"
-                >
-                  {count}
+                <span class="nav-item__right">
+                  {#if store.showShortcutHints}
+                    <kbd class="rail-kbd">{SERVICE_SHORTCUTS[service.id]}</kbd>
+                  {/if}
+                  <span
+                    class="nav-counter tabular {service.id === 'documents' && count > 0
+                      ? 'nav-counter--warn'
+                      : ''}"
+                  >
+                    {count}
+                  </span>
                 </span>
               {/if}
             </button>
@@ -202,18 +205,6 @@
     </nav>
 
     <div class="sidebar__footer">
-      {#if !store.sidebarCollapsed}
-        <div class="sync-strip" title="Yerel önbellek ve VPS eşitleme durumu">
-          <span
-            class="sync-strip__dot {store.isOnline ? 'sync-strip__dot--online' : 'sync-strip__dot--offline'}"
-            aria-hidden="true"
-          ></span>
-          <span class="sync-strip__text tabular">
-            {store.isOnline ? 'VPS Bağlı' : 'Salt okunur'} · {totalCachedRecords} kayıt · {lastSyncClock}
-          </span>
-        </div>
-      {/if}
-
       <div class="sidebar__footer-actions">
         <button
           type="button"
@@ -234,7 +225,7 @@
           type="button"
           class="nav-item {store.route === 'settings' ? 'nav-item--active' : ''}"
           aria-current={store.route === 'settings' ? 'page' : undefined}
-          title="Ayarlar (G S)"
+          title="Ayarlar"
           onclick={() => store.navigate('settings')}
         >
           <span class="nav-item__left">
@@ -243,7 +234,7 @@
               <span>Ayarlar</span>
             {/if}
           </span>
-          {#if !store.sidebarCollapsed}
+          {#if store.showShortcutHints && !store.sidebarCollapsed}
             <kbd class="rail-kbd">G S</kbd>
           {/if}
         </button>
@@ -263,47 +254,22 @@
         <time class="topbar__date">{formattedToday}</time>
       </div>
 
-      <div class="topbar__right">
-        <button
-          type="button"
-          class="search-trigger"
-          onclick={() => {
-            store.commandPaletteOpen = true;
-          }}
-          aria-label="Hızlı arama ve komut paletini aç"
-        >
-          <span class="search-trigger__left">
-            <ServiceIcon name="search" size={16} />
-            <span>Hizmet, görev, not veya belge ara...</span>
-          </span>
+      <button
+        type="button"
+        class="search-trigger"
+        onclick={() => {
+          store.commandPaletteOpen = true;
+        }}
+        aria-label="Hızlı arama ve komut paletini aç"
+      >
+        <span class="search-trigger__left">
+          <ServiceIcon name="search" size={16} />
+          <span>Hizmet, görev, not veya belge ara...</span>
+        </span>
+        {#if store.showShortcutHints}
           <kbd class="search-trigger__kbd">Ctrl+K</kbd>
-        </button>
-
-        <StatusBadge online={store.isOnline} syncing={store.syncing} />
-
-        {#if store.client.supportsOfflineSimulation}
-          <Button
-            variant="secondary"
-            onclick={() => store.setSimulatedOffline(!store.isOfflineReadOnly)}
-            ariaLabel={store.isOfflineReadOnly
-              ? 'Çevrimiçi moda dön'
-              : 'Çevrimdışı salt okunur modu dene'}
-          >
-            {store.isOfflineReadOnly ? 'Çevrimiçi yap' : 'Çevrimdışı dene'}
-          </Button>
         {/if}
-
-        <Button
-          variant="secondary"
-          disabled={store.syncing}
-          onclick={() => store.syncNow()}
-          ariaLabel="Sunucuyla eşitle"
-          title="Sunucuyla eşitle"
-        >
-          <ServiceIcon name="refresh" size={16} />
-          <span>Eşitle</span>
-        </Button>
-      </div>
+      </button>
     </header>
 
     {#if store.isOfflineReadOnly}
@@ -431,11 +397,13 @@
 
   .rail-toggle {
     flex-shrink: 0;
-    width: var(--btn-h);
+    min-width: var(--btn-h);
     height: var(--btn-h);
+    padding: 0 var(--s-2);
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: var(--s-1);
     border-radius: var(--r-btn);
     border: 1px solid transparent;
     background-color: transparent;
@@ -557,6 +525,13 @@
     min-width: 0;
   }
 
+  .nav-item__right {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    flex-shrink: 0;
+  }
+
   .nav-item:hover {
     background-color: var(--hover-bg);
     color: var(--ink);
@@ -601,6 +576,10 @@
     white-space: nowrap;
   }
 
+  .rail-kbd--tiny {
+    padding: 1px 5px;
+  }
+
   .sidebar__footer {
     display: flex;
     flex-direction: column;
@@ -615,39 +594,6 @@
     flex-direction: column;
     gap: 2px;
     width: 100%;
-  }
-
-  .sync-strip {
-    display: flex;
-    align-items: center;
-    gap: var(--s-2);
-    padding: var(--s-2) var(--s-3);
-    border-radius: var(--r-sm);
-    background-color: var(--card);
-    border: 1px solid var(--line);
-  }
-
-  .sync-strip__dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-    flex-shrink: 0;
-  }
-
-  .sync-strip__dot--online {
-    background-color: var(--status-success);
-  }
-
-  .sync-strip__dot--offline {
-    background-color: var(--status-warning);
-  }
-
-  .sync-strip__text {
-    font-size: var(--t-label);
-    color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .shell__main {
@@ -665,7 +611,7 @@
     flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--s-3);
+    gap: var(--s-4);
     padding: var(--s-1) var(--s-5);
     background-color: var(--bg);
     border-bottom: 1px solid var(--line);
@@ -708,27 +654,11 @@
     white-space: nowrap;
   }
 
-  .topbar__right {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: var(--s-2);
-    flex: 1 1 auto;
-    min-width: 0;
-    justify-content: flex-end;
-    white-space: nowrap;
-  }
-
-  .topbar__right :global(.btn) {
-    padding: 0 var(--s-3);
-    font-size: var(--t-small);
-    flex-shrink: 0;
-  }
-
   .search-trigger {
-    flex: 1 1 180px;
-    min-width: 150px;
-    max-width: 280px;
+    margin-left: auto;
+    width: 100%;
+    max-width: 340px;
+    min-width: 180px;
     min-height: var(--btn-h);
     display: flex;
     align-items: center;
@@ -821,7 +751,7 @@
     margin: 0 auto;
   }
 
-  @media (max-width: 1180px) {
+  @media (max-width: 960px) {
     .topbar__date,
     .topbar__date-sep {
       display: none;
@@ -847,8 +777,9 @@
       flex-wrap: wrap;
     }
 
-    .topbar__right {
-      flex-wrap: wrap;
+    .search-trigger {
+      max-width: none;
+      margin-left: 0;
     }
 
     .topbar,

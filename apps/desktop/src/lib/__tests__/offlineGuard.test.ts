@@ -108,4 +108,19 @@ describe('Offline Read-Only UI client write guard', () => {
     expect(loginAttempted).toBe(true);
     expect(store.isOnline).toBe(true);
   });
+
+  it('defaults showShortcutHints to false and toggles cleanly', async () => {
+    const { MyLandAppStore } = await import('../state/appStore.svelte.js');
+    const store = new MyLandAppStore(new WebFallbackMyLandClient());
+    expect(store.showShortcutHints).toBe(false);
+
+    store.toggleShortcutHints();
+    expect(store.showShortcutHints).toBe(true);
+
+    store.toggleShortcutHints();
+    expect(store.showShortcutHints).toBe(false);
+
+    store.setShortcutHints(true);
+    expect(store.showShortcutHints).toBe(true);
+  });
 });

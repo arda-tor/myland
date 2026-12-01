@@ -76,6 +76,12 @@
       return;
     }
 
+    if (key === 'm') {
+      event.preventDefault();
+      store.toggleShortcutHints();
+      return;
+    }
+
     if (key === 'c') {
       if (!store.isOfflineReadOnly) {
         event.preventDefault();

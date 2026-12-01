@@ -140,11 +140,14 @@
         ve 14 gün içinde {radar14NonTask.length} yaklaşan ödeme veya belge kaydı var.
       </p>
     </div>
-    <div class="briefing__shortcuts" aria-hidden="true">
-      <span class="shortcut-chip"><kbd class="mono">C</kbd> Hızlı ekle</span>
-      <span class="shortcut-chip"><kbd class="mono">[</kbd> Menü</span>
-      <span class="shortcut-chip"><kbd class="mono">G T</kbd> Görevler</span>
-    </div>
+    {#if store.showShortcutHints}
+      <div class="briefing__shortcuts" aria-hidden="true">
+        <span class="shortcut-chip"><kbd class="mono">C</kbd> Hızlı ekle</span>
+        <span class="shortcut-chip"><kbd class="mono">[</kbd> Menü</span>
+        <span class="shortcut-chip"><kbd class="mono">G T</kbd> Görevler</span>
+        <span class="shortcut-chip"><kbd class="mono">M</kbd> Kısayolları gizle</span>
+      </div>
+    {/if}
   </header>
 
   <QuickCaptureBar {store} />

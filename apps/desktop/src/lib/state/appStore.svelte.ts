@@ -78,6 +78,7 @@ export class MyLandAppStore {
   theme = $state<ThemeMode>(readStoredTheme());
   favorites = $state<PersonalServiceId[]>(readStoredFavorites());
   sidebarCollapsed = $state<boolean>(readStoredSidebarCollapsed());
+  showShortcutHints = $state<boolean>(false);
   quickCaptureFocusTick = $state<number>(0);
 
   syncStatus = $state<SyncStatus>({
@@ -159,6 +160,14 @@ export class MyLandAppStore {
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(this.sidebarCollapsed));
     }
+  }
+
+  toggleShortcutHints(): void {
+    this.showShortcutHints = !this.showShortcutHints;
+  }
+
+  setShortcutHints(visible: boolean): void {
+    this.showShortcutHints = visible;
   }
 
   focusQuickCapture(): void {

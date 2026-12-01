@@ -19,6 +19,15 @@
     store.client.supportsOfflineSimulation && store.isOfflineReadOnly
   );
 
+  const totalCachedRecords = $derived(
+    store.tasks.length +
+      store.habits.length +
+      store.notes.length +
+      store.transactions.length +
+      store.subscriptions.length +
+      store.documents.length
+  );
+
   $effect(() => {
     if (!serverUrl && store.syncStatus.server_url) {
       serverUrl = store.syncStatus.server_url;
@@ -57,7 +66,7 @@
 
 <div class="stack-lg">
   <div class="grid-two">
-    <Card title="Bağlantı ve eşitleme durumu">
+    <Card title="Profil, bağlantı ve eşitleme">
       {#snippet headerActions()}
         <StatusBadge online={store.isOnline} syncing={store.syncing} />
       {/snippet}
@@ -74,6 +83,10 @@
                   : 'Tarayıcı Önizleme (Yerel Önbellek)'}
               />
             </dd>
+          </div>
+          <div class="meta-row">
+            <dt>Yerel önbellek</dt>
+            <dd class="tabular">{totalCachedRecords} kayıt</dd>
           </div>
           <div class="meta-row">
             <dt>Son eşitleme</dt>
@@ -105,7 +118,7 @@
       </div>
     </Card>
 
-    <Card title="Görünüm ve çevrimdışı test">
+    <Card title="Görünüm, kısayollar ve çevrimdışı test">
       <div class="stack-md">
         <div class="stack-sm">
           <p class="section-label">Tema tercihi</p>
@@ -128,6 +141,27 @@
           </div>
         </div>
 
+        <div class="sim-divider stack-sm">
+          <p class="section-label">Kısayol tuşlarını göster (M)</p>
+          <p class="text-muted">
+            Klavye kısayol rozetlerini arayüzde görünür yapın veya gizleyin. Kısayollar gizliyken de çalışmaya devam eder.
+          </p>
+          <div class="row-inline">
+            <Button
+              variant={!store.showShortcutHints ? 'primary' : 'secondary'}
+              onclick={() => store.setShortcutHints(false)}
+            >
+              Gizli
+            </Button>
+            <Button
+              variant={store.showShortcutHints ? 'primary' : 'secondary'}
+              onclick={() => store.setShortcutHints(true)}
+            >
+              Göster
+            </Button>
+          </div>
+        </div>
+
         {#if store.client.supportsOfflineSimulation}
           <div class="sim-divider stack-sm">
             <p class="section-label">Çevrimdışı salt okunur mod testi</p>
@@ -139,13 +173,13 @@
                 variant={store.isOnline ? 'primary' : 'secondary'}
                 onclick={() => store.setSimulatedOffline(false)}
               >
-                Çevrimiçi
+                Çevrimiçi yap
               </Button>
               <Button
                 variant={store.isOfflineReadOnly ? 'primary' : 'secondary'}
                 onclick={() => store.setSimulatedOffline(true)}
               >
-                Çevrimdışı (Salt okunur)
+                Çevrimdışı dene
               </Button>
             </div>
           </div>
