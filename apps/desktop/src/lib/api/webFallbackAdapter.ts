@@ -1,4 +1,4 @@
-import { daysUntil, todayIsoDate } from '../utils/dates.js';
+import { daysUntil, toIsoDate, todayIsoDate } from '../utils/dates.js';
 import type { Currency } from '../utils/money.js';
 import {
   ClientApiError,
@@ -44,11 +44,24 @@ function nextId(prefix: string): string {
 
 function offsetDate(daysFromToday: number): string {
   const d = new Date();
+  d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() + daysFromToday);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return toIsoDate(d);
+}
+
+/**
+ * Produces an ISO date guaranteed to stay inside the current calendar month
+ * (clamped between day 1 and today's day of month) so current-month financial
+ * summaries never appear empty even on the 1st of a month.
+ */
+function currentMonthIso(preferredDay: number): string {
+  const now = new Date();
+  const clampedDay = Math.max(1, Math.min(preferredDay, now.getDate()));
+  return toIsoDate(new Date(now.getFullYear(), now.getMonth(), clampedDay));
+}
+
+function hoursAgoIso(hours: number): string {
+  return new Date(Date.now() - hours * 3_600_000).toISOString();
 }
 
 interface CacheState {
@@ -65,39 +78,85 @@ function createInitialDemoCache(): CacheState {
   const now = new Date().toISOString();
   const habitWalkId = '01950000-0000-7000-8000-000000000101';
   const habitReadId = '01950000-0000-7000-8000-000000000102';
+  const habitHydrateId = '01950000-0000-7000-8000-000000000103';
+
+  const makeHabitLogs = (habitId: string, offsets: number[]): HabitLog[] =>
+    offsets.map((offset, idx) => ({
+      id: `01950000-0000-7000-8000-${habitId.slice(-4)}0000${String(idx + 1).padStart(4, '0')}`,
+      habit_id: habitId,
+      logged_date: offsetDate(offset),
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+    }));
 
   return {
     tasks: [
       {
         id: '01950000-0000-7000-8000-000000000001',
         title: 'Pasaport yenileme randevusu al',
-        description: 'Biyometrik fotoğraf ve harç dekontunu hazırla.',
+        description:
+          'Biyometrik fotoğraf, harç dekontu ve mevcut pasaportla Nüfus Müdürlüğü randevusunu onayla.',
         status: 'in_progress',
         priority: 'high',
-        due_date: offsetDate(4),
-        created_at: now,
-        updated_at: now,
+        due_date: offsetDate(2),
+        created_at: hoursAgoIso(36),
+        updated_at: hoursAgoIso(2),
         deleted_at: null,
       },
       {
         id: '01950000-0000-7000-8000-000000000002',
-        title: 'Elektrik ve internet otomatik ödeme kontrolü',
-        description: 'Aylık fatura limitlerini banka ekranından doğrula.',
+        title: 'Araç kasko tekliflerini karşılaştır',
+        description:
+          'Üç sigorta şirketinden güncel kasko teminatlarını ve muafiyet koşullarını incele.',
         status: 'todo',
-        priority: 'medium',
-        due_date: offsetDate(9),
-        created_at: now,
-        updated_at: now,
+        priority: 'high',
+        due_date: offsetDate(5),
+        created_at: hoursAgoIso(48),
+        updated_at: hoursAgoIso(5),
         deleted_at: null,
       },
       {
         id: '01950000-0000-7000-8000-000000000003',
+        title: 'Elektrik ve internet otomatik ödeme kontrolü',
+        description: 'Aylık fatura üst limitlerini banka talimat ekranından doğrula.',
+        status: 'todo',
+        priority: 'medium',
+        due_date: offsetDate(8),
+        created_at: hoursAgoIso(72),
+        updated_at: hoursAgoIso(10),
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000004',
+        title: 'Yıllık kira artış oranını hesapla',
+        description: 'TÜİK 12 aylık ortalamaya göre yeni dönem ödeme tablosunu çıkar.',
+        status: 'in_progress',
+        priority: 'medium',
+        due_date: offsetDate(13),
+        created_at: hoursAgoIso(90),
+        updated_at: hoursAgoIso(6),
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000005',
         title: 'Sunucu PostgreSQL yedek doğrulaması',
-        description: 'Haftalık pg_dump arşivinin geri yükleme testi tamamlandı.',
+        description: 'Haftalık pg_dump arşivinin ayrı ortamda geri yükleme testi tamamlandı.',
         status: 'done',
         priority: 'low',
         due_date: todayIsoDate(),
-        created_at: now,
+        created_at: hoursAgoIso(20),
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000006',
+        title: 'Kışlık araç bakım randevusu',
+        description: 'Lastik diş derinliği, antifriz ve silecek kontrolü tamamlandı.',
+        status: 'done',
+        priority: 'low',
+        due_date: offsetDate(-1),
+        created_at: hoursAgoIso(60),
         updated_at: now,
         deleted_at: null,
       },
@@ -121,76 +180,87 @@ function createInitialDemoCache(): CacheState {
         updated_at: now,
         deleted_at: null,
       },
+      {
+        id: habitHydrateId,
+        name: '2L su ve esneme',
+        target_per_week: 6,
+        active: true,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
     ],
     habitLogs: [
-      {
-        id: '01950000-0000-7000-8000-000000000201',
-        habit_id: habitWalkId,
-        logged_date: offsetDate(-2),
-        created_at: now,
-        updated_at: now,
-        deleted_at: null,
-      },
-      {
-        id: '01950000-0000-7000-8000-000000000202',
-        habit_id: habitWalkId,
-        logged_date: offsetDate(-1),
-        created_at: now,
-        updated_at: now,
-        deleted_at: null,
-      },
-      {
-        id: '01950000-0000-7000-8000-000000000203',
-        habit_id: habitReadId,
-        logged_date: todayIsoDate(),
-        created_at: now,
-        updated_at: now,
-        deleted_at: null,
-      },
+      ...makeHabitLogs(habitWalkId, [-13, -12, -10, -9, -7, -6, -5, -4, -2, -1]),
+      ...makeHabitLogs(habitReadId, [-12, -10, -8, -5, -4, -3, -2, -1, 0]),
+      ...makeHabitLogs(habitHydrateId, [-13, -12, -11, -9, -8, -7, -6, -5, -3, -2, -1]),
     ],
     notes: [
       {
         id: '01950000-0000-7000-8000-000000000301',
         title: 'MyLand VPS Yedekleme Planı',
         content_markdown:
-          '# Günlük Yedekleme\n\n- PostgreSQL `pg_dump` çıktısı şifreli arşive alınır.\n- Belgeler dizini haftalık rsync ile ikinci diske aktarılır.\n- **Kurtarma testi** her ayın ilk pazar günü yapılır.',
+          '# Günlük Yedekleme\n\n- PostgreSQL `pg_dump` çıktısı şifreli arşive alınır; bkz. [[Sunucu Kurtarma Kontrol Listesi]].\n- Belgeler dizini haftalık rsync ile ikinci diske aktarılır.\n- **Kurtarma testi** her ayın ilk pazar günü yapılır.',
         tags: ['sunucu', 'altyapı'],
         pinned: true,
-        created_at: now,
-        updated_at: now,
+        created_at: hoursAgoIso(120),
+        updated_at: hoursAgoIso(2),
         deleted_at: null,
       },
       {
         id: '01950000-0000-7000-8000-000000000302',
-        title: 'Ev Taşınma Kontrol Listesi',
+        title: '2026 Kişisel Bütçe Kuralları',
         content_markdown:
-          '## Abonelik Devri\n\n- Doğalgaz ve elektrik sayaç fotoğrafı\n- Fiber internet nakil başvurusu\n- Adres kayıt bildirimi',
+          '## Aylık Hedefler\n\n- Sabit abonelik yükü net gelirin %5 sınırını aşmamalı.\n- Acil durum fonu için her ay [[Kira ve Fatura Takvimi]] sonrası otomatik transfer yapılır.',
+        tags: ['finans', 'plan'],
+        pinned: true,
+        created_at: hoursAgoIso(96),
+        updated_at: hoursAgoIso(7),
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000303',
+        title: 'Ev Taşınma ve Resmi Bildirim Listesi',
+        content_markdown:
+          '## Abonelik Devri\n\n- Doğalgaz ve elektrik sayaç fotoğrafı\n- Fiber internet nakil başvurusu\n- Nüfus adres kayıt bildirimi ve [[Kira Sözleşmesi 2026]] arşivi',
         tags: ['ev', 'resmi'],
         pinned: false,
-        created_at: now,
-        updated_at: now,
+        created_at: hoursAgoIso(160),
+        updated_at: hoursAgoIso(26),
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000304',
+        title: 'Sunucu Kurtarma Kontrol Listesi',
+        content_markdown:
+          '## Acil Kurtarma Adımları\n\n- Yeni VPS kurulumunda Docker + Caddy yapılandırmasını `deploy/` dizininden ayağa kaldır.\n- En son şifreli `pg_dump` yedeğini doğrula ve `GET /api/v1/health` kontrolü yap.',
+        tags: ['sunucu', 'güvenlik'],
+        pinned: false,
+        created_at: hoursAgoIso(210),
+        updated_at: hoursAgoIso(52),
         deleted_at: null,
       },
     ],
     transactions: [
+      // Current calendar month transactions (guarantees non-empty monthly KPI & category breakdown)
       {
         id: '01950000-0000-7000-8000-000000000401',
         kind: 'income',
-        amount: { minor_units: 6_500_000, currency: 'TRY' },
+        amount: { minor_units: 6_850_000, currency: 'TRY' },
         category: 'Maaş',
         description: 'Aylık düzenli gelir',
-        occurred_on: offsetDate(-5),
+        occurred_on: currentMonthIso(1),
         created_at: now,
         updated_at: now,
         deleted_at: null,
       },
       {
         id: '01950000-0000-7000-8000-000000000402',
-        kind: 'expense',
-        amount: { minor_units: 1_850_000, currency: 'TRY' },
-        category: 'Kira',
-        description: 'Aylık konut kirası',
-        occurred_on: offsetDate(-3),
+        kind: 'income',
+        amount: { minor_units: 1_250_000, currency: 'TRY' },
+        category: 'Danışmanlık',
+        description: 'Mimari değerlendirme projesi',
+        occurred_on: currentMonthIso(3),
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -198,10 +268,10 @@ function createInitialDemoCache(): CacheState {
       {
         id: '01950000-0000-7000-8000-000000000403',
         kind: 'expense',
-        amount: { minor_units: 342_500, currency: 'TRY' },
-        category: 'Market',
-        description: 'Haftalık mutfak harcaması',
-        occurred_on: offsetDate(-1),
+        amount: { minor_units: 1_950_000, currency: 'TRY' },
+        category: 'Kira',
+        description: 'Aylık konut kirası',
+        occurred_on: currentMonthIso(1),
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -209,10 +279,132 @@ function createInitialDemoCache(): CacheState {
       {
         id: '01950000-0000-7000-8000-000000000404',
         kind: 'expense',
-        amount: { minor_units: 1_200, currency: 'EUR' },
-        category: 'Sunucu',
-        description: 'VPS barındırma gideri',
-        occurred_on: offsetDate(-2),
+        amount: { minor_units: 645_000, currency: 'TRY' },
+        category: 'Market',
+        description: 'Mutfak ve temel ihtiyaç alışverişi',
+        occurred_on: currentMonthIso(2),
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000405',
+        kind: 'expense',
+        amount: { minor_units: 312_050, currency: 'TRY' },
+        category: 'Faturalar',
+        description: 'Elektrik, doğalgaz ve su faturaları',
+        occurred_on: currentMonthIso(2),
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000406',
+        kind: 'expense',
+        amount: { minor_units: 248_000, currency: 'TRY' },
+        category: 'Sunucu & Yazılım',
+        description: 'Bulut yedekleme ve alan adı yenileme',
+        occurred_on: currentMonthIso(3),
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000407',
+        kind: 'expense',
+        amount: { minor_units: 165_000, currency: 'TRY' },
+        category: 'Ulaşım',
+        description: 'Şehir içi ulaşım ve yakıt',
+        occurred_on: currentMonthIso(4),
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000408',
+        kind: 'expense',
+        amount: { minor_units: 129_000, currency: 'TRY' },
+        category: 'Sağlık',
+        description: 'Eczane ve diş kontrolü',
+        occurred_on: currentMonthIso(5),
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000409',
+        kind: 'expense',
+        amount: { minor_units: 1_490, currency: 'EUR' },
+        category: 'Sunucu & Yazılım',
+        description: 'VPS barındırma ve yedek alanı',
+        occurred_on: currentMonthIso(1),
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      // Previous 3 rolling weeks for rich 4-week cashflow SVG comparison
+      {
+        id: '01950000-0000-7000-8000-000000000410',
+        kind: 'income',
+        amount: { minor_units: 1_450_000, currency: 'TRY' },
+        category: 'Danışmanlık',
+        description: 'Haftalık teknik danışmanlık',
+        occurred_on: offsetDate(-8),
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000411',
+        kind: 'expense',
+        amount: { minor_units: 785_000, currency: 'TRY' },
+        category: 'Market',
+        description: 'Önceki hafta market ve ev giderleri',
+        occurred_on: offsetDate(-9),
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000412',
+        kind: 'income',
+        amount: { minor_units: 1_800_000, currency: 'TRY' },
+        category: 'Proje Geliri',
+        description: 'Özel yazılım teslim ödemesi',
+        occurred_on: offsetDate(-16),
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000413',
+        kind: 'expense',
+        amount: { minor_units: 1_120_000, currency: 'TRY' },
+        category: 'Faturalar',
+        description: 'Dönem faturaları ve araç bakımı',
+        occurred_on: offsetDate(-15),
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000414',
+        kind: 'income',
+        amount: { minor_units: 2_600_000, currency: 'TRY' },
+        category: 'Proje Geliri',
+        description: 'Aylık bakım sözleşmesi',
+        occurred_on: offsetDate(-23),
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000415',
+        kind: 'expense',
+        amount: { minor_units: 940_000, currency: 'TRY' },
+        category: 'Ulaşım',
+        description: 'Seyahat ve ulaşım harcamaları',
+        occurred_on: offsetDate(-22),
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -221,24 +413,48 @@ function createInitialDemoCache(): CacheState {
     subscriptions: [
       {
         id: '01950000-0000-7000-8000-000000000501',
-        name: 'Hetzner Bulut Sunucu',
-        amount: { minor_units: 899, currency: 'EUR' },
+        name: 'Fiber İnternet',
+        amount: { minor_units: 59_900, currency: 'TRY' },
         billing_cycle: 'monthly',
-        next_renewal_date: offsetDate(11),
+        next_renewal_date: offsetDate(6),
         active: true,
-        notes: 'MyLand VPS ana sunucu',
+        notes: '100 Mbps limitsiz ev paketi',
         created_at: now,
         updated_at: now,
         deleted_at: null,
       },
       {
         id: '01950000-0000-7000-8000-000000000502',
-        name: 'Fiber İnternet',
-        amount: { minor_units: 59_900, currency: 'TRY' },
+        name: 'Hetzner Bulut Sunucu',
+        amount: { minor_units: 899, currency: 'EUR' },
         billing_cycle: 'monthly',
-        next_renewal_date: offsetDate(6),
+        next_renewal_date: offsetDate(11),
         active: true,
-        notes: '100 Mbps limitsiz paket',
+        notes: 'MyLand VPS ana sunucu (CX22)',
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000503',
+        name: 'Bulut Depolama 2 TB',
+        amount: { minor_units: 18_990, currency: 'TRY' },
+        billing_cycle: 'monthly',
+        next_renewal_date: offsetDate(18),
+        active: true,
+        notes: 'Şifreli belge yedeği',
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000504',
+        name: 'Kişisel Alan Adı (.dev)',
+        amount: { minor_units: 1_450, currency: 'EUR' },
+        billing_cycle: 'yearly',
+        next_renewal_date: offsetDate(34),
+        active: true,
+        notes: 'Otomatik DNS yenileme açık',
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -247,6 +463,20 @@ function createInitialDemoCache(): CacheState {
     documents: [
       {
         id: '01950000-0000-7000-8000-000000000601',
+        title: 'Pasaport Kimlik Belgesi',
+        category: 'Kimlik',
+        file_name: 'pasaport-tarama.pdf',
+        mime_type: 'application/pdf',
+        size_bytes: 318_240,
+        sha256: '2b81f4d9e0a1c7739e4b12008a6d33f1b50c778e1204c9a11e8f77c09b31a4e2',
+        expires_on: offsetDate(14),
+        notes: 'Yenileme randevusu öncesi son geçerlilik kontrolü.',
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000602',
         title: 'Kira Sözleşmesi 2026',
         category: 'Sözleşme',
         file_name: 'kira-sozlesmesi-2026.pdf',
@@ -260,7 +490,21 @@ function createInitialDemoCache(): CacheState {
         deleted_at: null,
       },
       {
-        id: '01950000-0000-7000-8000-000000000602',
+        id: '01950000-0000-7000-8000-000000000603',
+        title: 'Araç Kasko Poliçesi',
+        category: 'Sigorta',
+        file_name: 'kasko-policesi-2026.pdf',
+        mime_type: 'application/pdf',
+        size_bytes: 528_910,
+        sha256: '7e10a5c224d8b90f6631c8d45a7901f22e90b312d448f7c1093a6b2e5d4088c1',
+        expires_on: offsetDate(38),
+        notes: 'Genişletilmiş kasko + yol yardım teminatı.',
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000604',
         title: 'Dizüstü Bilgisayar Garanti Belgesi',
         category: 'Garanti',
         file_name: 'laptop-garanti.pdf',
@@ -824,7 +1068,9 @@ export class WebFallbackMyLandClient implements MyLandClient {
       occurred_on: req.occurred_on ?? existing.occurred_on,
       updated_at: new Date().toISOString(),
     };
-    this.cache.transactions = this.cache.transactions.map((item) => (item.id === id ? updated : item));
+    this.cache.transactions = this.cache.transactions.map((item) =>
+      item.id === id ? updated : item
+    );
     return updated;
   }
 

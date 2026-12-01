@@ -37,6 +37,12 @@ import {
 
 const THEME_STORAGE_KEY = 'myland.theme';
 const FAVORITES_STORAGE_KEY = 'myland.favorites';
+const SIDEBAR_STORAGE_KEY = 'myland.sidebarCollapsed';
+
+function readStoredSidebarCollapsed(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+}
 
 function readStoredTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark';
@@ -71,6 +77,8 @@ export class MyLandAppStore {
   route = $state<ShellRoute>('dashboard');
   theme = $state<ThemeMode>(readStoredTheme());
   favorites = $state<PersonalServiceId[]>(readStoredFavorites());
+  sidebarCollapsed = $state<boolean>(readStoredSidebarCollapsed());
+  quickCaptureFocusTick = $state<number>(0);
 
   syncStatus = $state<SyncStatus>({
     connectivity: 'online',
@@ -144,6 +152,20 @@ export class MyLandAppStore {
 
   toggleTheme(): void {
     this.setTheme(this.theme === 'dark' ? 'light' : 'dark');
+  }
+
+  toggleSidebar(): void {
+    this.sidebarCollapsed = !this.sidebarCollapsed;
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(this.sidebarCollapsed));
+    }
+  }
+
+  focusQuickCapture(): void {
+    if (this.route !== 'dashboard') {
+      this.navigate('dashboard');
+    }
+    this.quickCaptureFocusTick += 1;
   }
 
   isFavorite(serviceId: PersonalServiceId): boolean {

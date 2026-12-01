@@ -14,9 +14,84 @@
 
   const store = new MyLandAppStore();
 
+  let awaitingGoto = false;
+  let gotoTimer: ReturnType<typeof setTimeout> | null = null;
+
   onMount(() => {
     void store.initialize();
+    return () => {
+      if (gotoTimer) clearTimeout(gotoTimer);
+    };
   });
+
+  function isEditableTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return target.isContentEditable;
+  }
+
+  function resetGotoChord(): void {
+    awaitingGoto = false;
+    if (gotoTimer) {
+      clearTimeout(gotoTimer);
+      gotoTimer = null;
+    }
+  }
+
+  function handleGlobalKeydown(event: KeyboardEvent): void {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (store.commandPaletteOpen) return;
+    if (isEditableTarget(event.target)) return;
+
+    // Avoid firing navigation chords when a modal or drawer dialog is open
+    if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]')) {
+      return;
+    }
+
+    const key = event.key.toLowerCase();
+
+    if (awaitingGoto) {
+      const gotoMap: Record<string, ShellRoute> = {
+        d: 'dashboard',
+        h: 'services',
+        t: 'tasks',
+        n: 'notes',
+        f: 'finance',
+        b: 'documents',
+        s: 'settings',
+      };
+      const targetRoute = gotoMap[key];
+      resetGotoChord();
+      if (targetRoute) {
+        event.preventDefault();
+        store.navigate(targetRoute);
+      }
+      return;
+    }
+
+    if (event.key === '[') {
+      event.preventDefault();
+      store.toggleSidebar();
+      return;
+    }
+
+    if (key === 'c') {
+      if (!store.isOfflineReadOnly) {
+        event.preventDefault();
+        store.focusQuickCapture();
+      }
+      return;
+    }
+
+    if (key === 'g') {
+      awaitingGoto = true;
+      gotoTimer = setTimeout(() => {
+        awaitingGoto = false;
+        gotoTimer = null;
+      }, 800);
+    }
+  }
 
   function moduleLabel(moduleId: string): string {
     if (moduleId === 'tasks') return 'Görevler';
@@ -32,14 +107,16 @@
         id: 'route:dashboard',
         label: 'Ana Panel',
         category: 'Gezinme',
-        description: 'Özet göstergeler ve günlük görünüm',
-        keywords: ['ana', 'panel', 'özet'],
+        description: 'Kişisel komuta merkezi ve günlük özet',
+        shortcut: 'G D',
+        keywords: ['ana', 'panel', 'özet', 'komuta'],
       },
       {
         id: 'route:services',
         label: 'Hizmetler kataloğu',
         category: 'Gezinme',
         description: 'Tüm kişisel hizmet modüllerini görüntüle',
+        shortcut: 'G H',
         keywords: ['hizmetler', 'dizin', 'katalog'],
       },
       ...defaultModuleRegistry.listAll().map((service) => ({
@@ -47,6 +124,14 @@
         label: service.name,
         category: service.category,
         description: service.shortDescription,
+        shortcut:
+          service.id === 'tasks'
+            ? 'G T'
+            : service.id === 'notes'
+              ? 'G N'
+              : service.id === 'finance'
+                ? 'G F'
+                : 'G B',
         keywords: [...service.keywords],
       })),
       {
@@ -54,6 +139,7 @@
         label: 'Ayarlar ve bağlantı',
         category: 'Sistem',
         description: 'Sunucu adresi, eşitleme ve tema ayarları',
+        shortcut: 'G S',
         keywords: ['ayarlar', 'bağlantı', 'tema', 'çevrimdışı'],
       },
     ];
@@ -98,6 +184,8 @@
     }
   }
 </script>
+
+<svelte:window onkeydown={handleGlobalKeydown} />
 
 <AppShell {store}>
   {#if store.route === 'dashboard'}

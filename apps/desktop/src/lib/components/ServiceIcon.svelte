@@ -12,7 +12,12 @@
     | 'sun'
     | 'moon'
     | 'star'
-    | 'lock';
+    | 'lock'
+    | 'plus'
+    | 'panel-left-close'
+    | 'panel-left-open'
+    | 'chevron-right'
+    | 'pin';
 
   interface Props {
     name: IconName;
@@ -85,5 +90,21 @@
   {:else if name === 'lock'}
     <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
     <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  {:else if name === 'plus'}
+    <line x1="12" y1="5" x2="12" y2="19" />
+    <line x1="5" y1="12" x2="19" y2="12" />
+  {:else if name === 'panel-left-close'}
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <line x1="9" y1="3" x2="9" y2="21" />
+    <polyline points="15 9 12 12 15 15" />
+  {:else if name === 'panel-left-open'}
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <line x1="9" y1="3" x2="9" y2="21" />
+    <polyline points="13 9 16 12 13 15" />
+  {:else if name === 'chevron-right'}
+    <polyline points="9 18 15 12 9 6" />
+  {:else if name === 'pin'}
+    <path d="M12 17v5" />
+    <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h1V3H7v2h1a1 1 0 0 1 1 1z" />
   {/if}
 </svg>

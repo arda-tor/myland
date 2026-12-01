@@ -83,6 +83,11 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
+.t-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 .t-muted {
   color: var(--muted);
 }

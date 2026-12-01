@@ -194,7 +194,19 @@ describe('@myland/ui design system tokens and anti-slop discipline', () => {
       '--ease',
       '--t-label',
       '--t-body',
-      '--btn-h'
+      '--btn-h',
+      '--rail-w',
+      '--rail-collapsed-w',
+      '--topbar-h',
+      '--row-h',
+      '--font-mono',
+      '--chart-income',
+      '--chart-expense',
+      '--chart-bar-bg',
+      '--heat-0',
+      '--heat-1',
+      '--heat-2',
+      '--heat-3'
     ];
 
     for (const token of requiredTokens) {
@@ -208,6 +220,11 @@ describe('@myland/ui design system tokens and anti-slop discipline', () => {
     expect(extractCssVar(tokensCss, '--r-md')).toBe('6px');
     expect(extractCssVar(tokensCss, '--r-lg')).toBe('8px');
     expect(extractCssVar(tokensCss, '--r-btn')).toBe('6px');
+    expect(extractCssVar(tokensCss, '--rail-w')).toBe('248px');
+    expect(extractCssVar(tokensCss, '--rail-collapsed-w')).toBe('68px');
+    expect(extractCssVar(tokensCss, '--topbar-h')).toBe('52px');
+    expect(extractCssVar(tokensCss, '--row-h')).toBe('44px');
+    expect(extractCssVar(tokensCss, '--font-mono')).toContain('JetBrains Mono');
     expect(extractCssVar(tokensCss, '--m-in')).toBe('150ms');
     expect(extractCssVar(tokensCss, '--m-out')).toBe('120ms');
     expect(extractCssVar(tokensCss, '--m-press')).toBe('90ms');
@@ -217,7 +234,7 @@ describe('@myland/ui design system tokens and anti-slop discipline', () => {
     expect(indexCss).toContain('./motion.css');
   });
 
-  it('meets WCAG AA/AAA contrast requirements for both dark and light themes', () => {
+  it('meets WCAG AA/AAA contrast requirements for both dark and light themes including charts and heatmap', () => {
     const darkBlock = tokensCss.split(':root[data-theme="light"]')[0]!;
     const lightBlock = tokensCss.split(':root[data-theme="light"]')[1]!;
 
@@ -228,6 +245,13 @@ describe('@myland/ui design system tokens and anti-slop discipline', () => {
       const muted = extractCssVar(block, '--muted');
       const action = extractCssVar(block, '--action');
       const actionInk = extractCssVar(block, '--action-ink');
+      const chartIncome = extractCssVar(block, '--chart-income');
+      const chartExpense = extractCssVar(block, '--chart-expense');
+      const chartBarBg = extractCssVar(block, '--chart-bar-bg');
+      const heat0 = extractCssVar(block, '--heat-0');
+      const heat1 = extractCssVar(block, '--heat-1');
+      const heat2 = extractCssVar(block, '--heat-2');
+      const heat3 = extractCssVar(block, '--heat-3');
 
       expect(contrastRatio(ink, main), `${name}: ink on main >= 7:1`).toBeGreaterThanOrEqual(7);
       expect(contrastRatio(ink, card), `${name}: ink on card >= 7:1`).toBeGreaterThanOrEqual(7);
@@ -236,6 +260,13 @@ describe('@myland/ui design system tokens and anti-slop discipline', () => {
       expect(contrastRatio(actionInk, action), `${name}: button text on action >= 4.5:1`).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(action, main), `${name}: action on main >= 3:1`).toBeGreaterThanOrEqual(3);
       expect(contrastRatio(action, card), `${name}: action on card >= 3:1`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(chartIncome, card), `${name}: chart-income on card >= 3:1`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(chartExpense, card), `${name}: chart-expense on card >= 3:1`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(heat3, card), `${name}: heat-3 peak on card >= 3:1`).toBeGreaterThanOrEqual(3);
+      expect(chartBarBg).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(heat0).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(heat1).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(heat2).toMatch(/^#[0-9a-fA-F]{6}$/);
     };
 
     checkTheme('dark', darkBlock);
@@ -245,11 +276,13 @@ describe('@myland/ui design system tokens and anti-slop discipline', () => {
   it('includes prefers-reduced-motion support, instant focus ring, and tabular-nums utility', () => {
     expect(motionCss).toContain('@media (prefers-reduced-motion: reduce)');
     expect(motionCss).toContain('.m-nolift');
+    expect(motionCss).toContain('.ml-drawer-panel');
     expect(motionCss).toContain('translateY(-1px)');
     expect(motionCss).toContain('scale(0.985)');
     expect(baseCss).toContain(':focus-visible');
     expect(baseCss).toContain('2px solid var(--action)');
     expect(baseCss).toContain('font-variant-numeric: tabular-nums');
+    expect(baseCss).toContain('.t-mono');
   });
 
   it('never declares a font-size smaller than 13px', () => {
@@ -262,11 +295,12 @@ describe('@myland/ui design system tokens and anti-slop discipline', () => {
     }
   });
 
-  it('exports all 11 required components with core accessibility attributes', () => {
+  it('exports all 12 required components with core accessibility attributes', () => {
     const indexTs = readText(join(srcDir, 'index.ts'));
     const requiredComponents = [
       'Button',
       'Card',
+      'Drawer',
       'Input',
       'Textarea',
       'Select',
@@ -289,10 +323,17 @@ describe('@myland/ui design system tokens and anti-slop discipline', () => {
       expect(src, `${fieldComp} must expose aria-describedby`).toContain('aria-describedby');
     }
 
-    for (const dialogComp of ['Modal.svelte', 'CommandPalette.svelte']) {
+    for (const dialogComp of ['Modal.svelte', 'Drawer.svelte', 'CommandPalette.svelte']) {
       const src = readText(join(componentsDir, dialogComp));
       expect(src, `${dialogComp} must have role="dialog"`).toContain('role="dialog"');
       expect(src, `${dialogComp} must have aria-modal="true"`).toContain('aria-modal="true"');
     }
+
+    const drawerSrc = readText(join(componentsDir, 'Drawer.svelte'));
+    expect(drawerSrc).toContain('aria-labelledby');
+    expect(drawerSrc).toContain("event.key === 'Escape'");
+    expect(drawerSrc).toContain('Paneli kapat');
+    expect(drawerSrc).toContain('width: var(--btn-h)');
+    expect(drawerSrc).toContain('height: var(--btn-h)');
   });
 });

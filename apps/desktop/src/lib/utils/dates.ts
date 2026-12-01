@@ -13,14 +13,47 @@ const TR_SHORT_MONTHS = [
   'Ara',
 ];
 
+const TR_FULL_MONTHS = [
+  'Ocak',
+  'Şubat',
+  'Mart',
+  'Nisan',
+  'Mayıs',
+  'Haziran',
+  'Temmuz',
+  'Ağustos',
+  'Eylül',
+  'Ekim',
+  'Kasım',
+  'Aralık',
+];
+
 const TR_SHORT_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+const TR_FULL_DAYS = [
+  'Pazar',
+  'Pazartesi',
+  'Salı',
+  'Çarşamba',
+  'Perşembe',
+  'Cuma',
+  'Cumartesi',
+];
+
+export function toIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 export function todayIsoDate(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return toIsoDate(new Date());
+}
+
+export function formatFullTurkishDate(date: Date = new Date()): string {
+  const dayName = TR_FULL_DAYS[date.getDay()] ?? '';
+  const monthName = TR_FULL_MONTHS[date.getMonth()] ?? '';
+  return `${dayName}, ${date.getDate()} ${monthName} ${date.getFullYear()}`;
 }
 
 export function formatIsoDate(isoDate: string | null | undefined): string {
@@ -41,6 +74,15 @@ export function formatIsoDate(isoDate: string | null | undefined): string {
   return `${day} ${monthLabel} ${year}`;
 }
 
+export function formatShortDayMonth(isoDate: string): string {
+  const parts = isoDate.slice(0, 10).split('-');
+  if (parts.length !== 3) return isoDate;
+  const monthIdx = Number.parseInt(parts[1], 10) - 1;
+  const day = Number.parseInt(parts[2], 10);
+  const monthLabel = TR_SHORT_MONTHS[monthIdx] ?? '';
+  return `${day} ${monthLabel}`;
+}
+
 export function formatDateTime(isoDateTime: string | null | undefined): string {
   if (!isoDateTime) {
     return 'Henüz eşitlenmedi';
@@ -56,7 +98,42 @@ export function formatDateTime(isoDateTime: string | null | undefined): string {
   return `${day} ${month} ${hours}:${minutes}`;
 }
 
-export function daysUntil(isoDate: string | null | undefined): number | null {
+export function formatClockTime(isoDateTime: string | null | undefined): string {
+  if (!isoDateTime) {
+    return '--:--';
+  }
+  const date = new Date(isoDateTime);
+  if (Number.isNaN(date.getTime())) {
+    return '--:--';
+  }
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
+export function formatRelativeTime(
+  isoDateTime: string | null | undefined,
+  now: Date = new Date()
+): string {
+  if (!isoDateTime) {
+    return 'Henüz yok';
+  }
+  const date = new Date(isoDateTime);
+  if (Number.isNaN(date.getTime())) {
+    return isoDateTime;
+  }
+  const diffSec = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
+  if (diffSec < 60) return 'Az önce';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} dk`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} sa`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 30) return `${diffDay} gün`;
+  return formatIsoDate(isoDateTime);
+}
+
+export function daysUntil(isoDate: string | null | undefined, referenceIso?: string): number | null {
   if (!isoDate) {
     return null;
   }
@@ -64,16 +141,19 @@ export function daysUntil(isoDate: string | null | undefined): number | null {
   if (Number.isNaN(target.getTime())) {
     return null;
   }
-  const today = new Date(`${todayIsoDate()}T00:00:00Z`);
+  const today = new Date(`${(referenceIso ?? todayIsoDate()).slice(0, 10)}T00:00:00Z`);
   const diffMs = target.getTime() - today.getTime();
   return Math.round(diffMs / 86_400_000);
 }
 
-export function formatCountdown(isoDate: string | null | undefined): {
+export function formatCountdown(
+  isoDate: string | null | undefined,
+  referenceIso?: string
+): {
   label: string;
   tone: 'neutral' | 'success' | 'warning' | 'danger';
 } {
-  const days = daysUntil(isoDate);
+  const days = daysUntil(isoDate, referenceIso);
   if (days === null) {
     return { label: 'Süresiz', tone: 'neutral' };
   }
@@ -81,38 +161,45 @@ export function formatCountdown(isoDate: string | null | undefined): {
     return { label: `${Math.abs(days)} gün geçti`, tone: 'danger' };
   }
   if (days === 0) {
-    return { label: 'Bugün bitiyor', tone: 'danger' };
+    return { label: 'Bugün', tone: 'danger' };
+  }
+  if (days <= 7) {
+    return { label: `${days} gün`, tone: 'danger' };
   }
   if (days <= 30) {
-    return { label: `${days} gün kaldı`, tone: 'warning' };
+    return { label: `${days} gün`, tone: 'warning' };
   }
-  return { label: `${days} gün kaldı`, tone: 'success' };
+  return { label: `${days} gün`, tone: 'success' };
 }
 
 export interface WeekDaySlot {
   iso: string;
   shortLabel: string;
   dayNumber: number;
+  fullLabel: string;
 }
 
-export function lastSevenDays(): WeekDaySlot[] {
+export function lastNDays(count: number, referenceDate: Date = new Date()): WeekDaySlot[] {
   const slots: WeekDaySlot[] = [];
-  const base = new Date();
+  const base = new Date(referenceDate);
   base.setHours(0, 0, 0, 0);
 
-  for (let offset = 6; offset >= 0; offset -= 1) {
+  for (let offset = count - 1; offset >= 0; offset -= 1) {
     const d = new Date(base);
     d.setDate(base.getDate() - offset);
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
+    const iso = toIsoDate(d);
     slots.push({
-      iso: `${year}-${month}-${day}`,
+      iso,
       shortLabel: TR_SHORT_DAYS[d.getDay()] ?? '',
       dayNumber: d.getDate(),
+      fullLabel: formatIsoDate(iso),
     });
   }
   return slots;
+}
+
+export function lastSevenDays(referenceDate: Date = new Date()): WeekDaySlot[] {
+  return lastNDays(7, referenceDate);
 }
 
 export function formatFileSize(bytes: number): string {
