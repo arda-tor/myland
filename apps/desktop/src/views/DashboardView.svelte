@@ -246,10 +246,16 @@
     <div class="col-span-8 stack-lg">
       <Card
         title="Bugünün odak kuyruğu"
-        subtitle="Satıra tıklayarak ayrıntı çekmecesini açın, durum halkasıyla ilerletin"
+        subtitle="Satır içi durum ilerletme veya ayrıntı çekmecesi"
       >
         {#snippet headerActions()}
-          <div class="row-inline">
+          <Button variant="secondary" onclick={() => store.navigate('tasks')}>
+            Görevlere git
+          </Button>
+        {/snippet}
+
+        <div class="stack-md">
+          <div class="focus-toolbar">
             <div class="seg-tabs" role="tablist" aria-label="Odak görünümü">
               <button
                 type="button"
@@ -279,14 +285,7 @@
                 Tümü
               </button>
             </div>
-
-            <Button variant="secondary" onclick={() => store.navigate('tasks')}>
-              Görevlere git
-            </Button>
           </div>
-        {/snippet}
-
-        <div class="stack-md">
           {#if focusTab === 'tasks' || focusTab === 'all'}
             {#if focusTasks.length === 0}
               <EmptyState
@@ -404,9 +403,11 @@
                           <ServiceIcon name="pin" size={14} />
                         </span>
                       {/if}
-                      <span>{note.title}</span>
+                      <span class="note-preview__title-text">{note.title}</span>
                     </span>
-                    <span class="text-label tabular">{formatRelativeTime(note.updated_at)}</span>
+                    <span class="note-preview__age text-label tabular">
+                      {formatRelativeTime(note.updated_at)}
+                    </span>
                   </span>
 
                   <span class="note-preview__excerpt">
@@ -616,6 +617,14 @@
     text-overflow: ellipsis;
   }
 
+  .focus-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-2);
+  }
+
   .seg-tabs {
     display: inline-flex;
     align-items: center;
@@ -823,10 +832,20 @@
     font-size: var(--t-body);
     font-weight: 500;
     color: var(--ink);
+    flex: 1;
+    min-width: 0;
+  }
+
+  .note-preview__title-text {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .note-preview__age {
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .pin-mark {

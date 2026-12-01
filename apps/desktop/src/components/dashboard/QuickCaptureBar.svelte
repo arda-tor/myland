@@ -21,12 +21,9 @@
   let submitting = $state(false);
   let primaryInputEl = $state<HTMLInputElement | null>(null);
 
-  let lastHandledTick = 0;
-
   $effect(() => {
-    const tick = store.quickCaptureFocusTick;
-    if (tick > lastHandledTick) {
-      lastHandledTick = tick;
+    if (store.quickCaptureFocusTick > 0) {
+      store.quickCaptureFocusTick = 0;
       queueMicrotask(() => {
         primaryInputEl?.focus();
       });
