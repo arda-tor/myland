@@ -1,0 +1,21 @@
+{
+  "name": "myland-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev:desktop": "pnpm --filter @myland/desktop dev",
+    "dev:tauri": "pnpm --filter @myland/desktop tauri dev",
+    "dev:server": "cargo run -p myland-server",
+    "build:web": "pnpm --filter @myland/ui build && pnpm --filter @myland/desktop build",
+    "check": "pnpm --filter @myland/ui check && pnpm --filter @myland/desktop check",
+    "test:ts": "pnpm -r test",
+    "test:rust": "cargo test --workspace",
+    "lint:rust": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings",
+    "verify": "pnpm lint:rust && pnpm test:rust && pnpm check && pnpm test:ts && pnpm build:web"
+  }
+}

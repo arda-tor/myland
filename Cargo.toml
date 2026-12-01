@@ -1,0 +1,79 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/myland-core",
+    "crates/myland-local",
+    "apps/server",
+]
+exclude = [
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Arda Tor"]
+repository = "https://github.com/arda-tor/myland"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+
+[workspace.dependencies]
+# Internal crates
+myland-core = { path = "crates/myland-core" }
+myland-local = { path = "crates/myland-local" }
+
+# Async & Serialization
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+async-trait = "0.1"
+
+# Types, IDs, Time, Errors
+uuid = { version = "1", features = ["v7", "v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2"
+validator = { version = "0.20", features = ["derive"] }
+
+# Web / HTTP / OpenAPI
+axum = { version = "0.8", features = ["macros", "multipart"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace", "limit", "set-header", "request-id"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart"] }
+utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
+
+# Database & Storage
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "chrono", "uuid", "migrate", "macros"] }
+rusqlite = { version = "0.32", features = ["bundled", "chrono", "uuid"] }
+
+# Security
+argon2 = "0.5"
+jsonwebtoken = "9"
+rand = "0.8"
+sha2 = "0.10"
+hex = "0.4"
+secrecy = { version = "0.10", features = ["serde"] }
+
+# Observability & Config
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+dotenvy = "0.15"
+
+# Testing
+tempfile = "3"
+wiremock = "0.6"
