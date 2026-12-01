@@ -166,6 +166,9 @@ pub struct Note {
     pub content_markdown: String,
     /// Categorization tags.
     pub tags: Vec<String>,
+    /// Optional hierarchical folder path (e.g. `"Altyapı/Sunucu"`). `None` means vault root.
+    #[serde(default)]
+    pub folder: Option<String>,
     /// Whether the note is pinned to the top.
     pub pinned: bool,
     /// Creation timestamp (UTC).

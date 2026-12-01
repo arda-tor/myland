@@ -113,6 +113,7 @@ fn map_note(row: &PgRow) -> Result<Note, DomainError> {
         title: row.try_get("title").map_err(map_sqlx)?,
         content_markdown: row.try_get("content_markdown").map_err(map_sqlx)?,
         tags: row.try_get("tags").map_err(map_sqlx)?,
+        folder: row.try_get("folder").map_err(map_sqlx)?,
         pinned: row.try_get("pinned").map_err(map_sqlx)?,
         created_at: row.try_get("created_at").map_err(map_sqlx)?,
         updated_at: row.try_get("updated_at").map_err(map_sqlx)?,
@@ -657,7 +658,7 @@ impl HabitRepository for PgStore {
 impl NoteRepository for PgStore {
     async fn list_active(&self) -> Result<Vec<Note>, DomainError> {
         let rows = sqlx::query(
-            "SELECT id, title, content_markdown, tags, pinned, created_at, updated_at, deleted_at
+            "SELECT id, title, content_markdown, tags, folder, pinned, created_at, updated_at, deleted_at
              FROM notes WHERE deleted_at IS NULL ORDER BY pinned DESC, updated_at DESC",
         )
         .fetch_all(&self.pool)
@@ -668,7 +669,7 @@ impl NoteRepository for PgStore {
 
     async fn find_by_id(&self, id: EntityId) -> Result<Option<Note>, DomainError> {
         let row = sqlx::query(
-            "SELECT id, title, content_markdown, tags, pinned, created_at, updated_at, deleted_at
+            "SELECT id, title, content_markdown, tags, folder, pinned, created_at, updated_at, deleted_at
              FROM notes WHERE id = $1 AND deleted_at IS NULL",
         )
         .bind(id.as_uuid())
@@ -680,13 +681,14 @@ impl NoteRepository for PgStore {
 
     async fn create(&self, note: &Note) -> Result<(), DomainError> {
         sqlx::query(
-            "INSERT INTO notes (id, title, content_markdown, tags, pinned, created_at, updated_at, deleted_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            "INSERT INTO notes (id, title, content_markdown, tags, folder, pinned, created_at, updated_at, deleted_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(note.id.as_uuid())
         .bind(&note.title)
         .bind(&note.content_markdown)
         .bind(&note.tags)
+        .bind(&note.folder)
         .bind(note.pinned)
         .bind(note.created_at)
         .bind(note.updated_at)
@@ -700,13 +702,14 @@ impl NoteRepository for PgStore {
     async fn update(&self, note: &Note) -> Result<(), DomainError> {
         sqlx::query(
             "UPDATE notes
-             SET title = $2, content_markdown = $3, tags = $4, pinned = $5, updated_at = $6
+             SET title = $2, content_markdown = $3, tags = $4, folder = $5, pinned = $6, updated_at = $7
              WHERE id = $1 AND deleted_at IS NULL",
         )
         .bind(note.id.as_uuid())
         .bind(&note.title)
         .bind(&note.content_markdown)
         .bind(&note.tags)
+        .bind(&note.folder)
         .bind(note.pinned)
         .bind(note.updated_at)
         .execute(&self.pool)
@@ -737,7 +740,7 @@ impl NoteRepository for PgStore {
     ) -> Result<Vec<Note>, DomainError> {
         let rows = match since {
             Some(ts) => sqlx::query(
-                "SELECT id, title, content_markdown, tags, pinned, created_at, updated_at, deleted_at
+                "SELECT id, title, content_markdown, tags, folder, pinned, created_at, updated_at, deleted_at
                  FROM notes WHERE updated_at > $1 ORDER BY updated_at ASC",
             )
             .bind(ts)
@@ -745,7 +748,7 @@ impl NoteRepository for PgStore {
             .await
             .map_err(map_sqlx)?,
             None => sqlx::query(
-                "SELECT id, title, content_markdown, tags, pinned, created_at, updated_at, deleted_at
+                "SELECT id, title, content_markdown, tags, folder, pinned, created_at, updated_at, deleted_at
                  FROM notes ORDER BY updated_at ASC",
             )
             .fetch_all(&self.pool)

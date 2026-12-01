@@ -1,7 +1,9 @@
 use crate::domain::error::DomainError;
 use crate::domain::ports::NoteRepository;
 use chrono::Utc;
-use myland_core::{CreateNoteRequest, DomainValidate, EntityId, Note, UpdateNoteRequest};
+use myland_core::{
+    CreateNoteRequest, DomainValidate, EntityId, Note, UpdateNoteRequest, normalize_folder,
+};
 use std::sync::Arc;
 
 /// Application service managing Markdown notes in the personal knowledge vault.
@@ -38,12 +40,14 @@ impl NoteService {
     /// Validates and creates a new note.
     pub async fn create_note(&self, req: CreateNoteRequest) -> Result<Note, DomainError> {
         req.validate_domain()?;
+        let folder = normalize_folder(req.folder.as_deref())?;
         let now = Utc::now();
         let note = Note {
             id: EntityId::new(),
             title: req.title.trim().to_owned(),
             content_markdown: req.content_markdown,
             tags: normalize_tags(req.tags),
+            folder,
             pinned: req.pinned.unwrap_or(false),
             created_at: now,
             updated_at: now,
@@ -69,6 +73,11 @@ impl NoteService {
         }
         if let Some(tags) = req.tags {
             note.tags = normalize_tags(tags);
+        }
+        if req.clear_folder {
+            note.folder = None;
+        } else if let Some(folder) = req.folder {
+            note.folder = normalize_folder(Some(folder.as_str()))?;
         }
         if let Some(pinned) = req.pinned {
             note.pinned = pinned;

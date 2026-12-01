@@ -12,6 +12,7 @@ pub use dto::{
     LogoutRequest, ProblemDetails, RefreshRequest, ReminderItem, ReminderKind, SearchHit,
     SetupRequest, SyncDeltaResponse, UpdateDocumentRequest, UpdateHabitRequest, UpdateNoteRequest,
     UpdateSubscriptionRequest, UpdateTaskRequest, UpdateTransactionRequest, UserProfile,
+    normalize_folder,
 };
 pub use error::DomainError;
 pub use models::{
@@ -168,6 +169,98 @@ mod tests {
         assert!(p_json.contains("\"type\":\"https://myland.local/problems/not_found\""));
         let p_parsed: ProblemDetails = serde_json::from_str(&p_json)?;
         assert_eq!(problem, p_parsed);
+        Ok(())
+    }
+
+    #[test]
+    fn note_folder_validation_and_serde_roundtrip() -> Result<(), Box<dyn Error>> {
+        // Valid flat and nested Turkish folder paths
+        assert_eq!(
+            normalize_folder(Some("  Altyapı/Sunucu  "))?,
+            Some("Altyapı/Sunucu".to_owned())
+        );
+        assert_eq!(normalize_folder(Some("Finans"))?, Some("Finans".to_owned()));
+
+        // Empty / whitespace / None normalize cleanly to None
+        assert_eq!(normalize_folder(None)?, None);
+        assert_eq!(normalize_folder(Some(""))?, None);
+        assert_eq!(normalize_folder(Some("   \t "))?, None);
+
+        // Invalid paths rejected
+        for invalid in [
+            "../etc",
+            "Altyapı/../Sunucu",
+            "Altyapı\\Sunucu",
+            "/Altyapı",
+            "Altyapı/",
+            "Altyapı//Sunucu",
+            "Altyapı/ /Sunucu",
+        ] {
+            assert!(
+                normalize_folder(Some(invalid)).is_err(),
+                "expected '{invalid}' to fail folder validation"
+            );
+        }
+
+        let too_long = "a".repeat(121);
+        assert!(normalize_folder(Some(&too_long)).is_err());
+        let max_len = "a".repeat(120);
+        assert_eq!(normalize_folder(Some(&max_len))?, Some(max_len));
+
+        // DTO validation enforces folder rules
+        let bad_create = CreateNoteRequest {
+            title: "Not".to_owned(),
+            content_markdown: String::new(),
+            tags: Vec::new(),
+            folder: Some("../etc".to_owned()),
+            pinned: None,
+        };
+        assert!(bad_create.validate_domain().is_err());
+
+        let good_create = CreateNoteRequest {
+            title: "VPS".to_owned(),
+            content_markdown: "# Kurulum".to_owned(),
+            tags: vec!["vps".to_owned()],
+            folder: Some("Altyapı/Sunucu".to_owned()),
+            pinned: Some(true),
+        };
+        good_create.validate_domain()?;
+
+        let bad_update = UpdateNoteRequest {
+            folder: Some("Altyapı//Sunucu".to_owned()),
+            ..UpdateNoteRequest::default()
+        };
+        assert!(bad_update.validate_domain().is_err());
+
+        // Note serde roundtrip with folder AND backwards-compatible missing folder field
+        let now = Utc::now();
+        let note = Note {
+            id: EntityId::new(),
+            title: "Caddy TLS".to_owned(),
+            content_markdown: "Otomatik HTTPS".to_owned(),
+            tags: vec!["vps".to_owned()],
+            folder: Some("Altyapı/Sunucu".to_owned()),
+            pinned: false,
+            created_at: now,
+            updated_at: now,
+            deleted_at: None,
+        };
+        let encoded = serde_json::to_string(&note)?;
+        let decoded: Note = serde_json::from_str(&encoded)?;
+        assert_eq!(decoded, note);
+
+        let legacy_json = serde_json::json!({
+            "id": note.id,
+            "title": "Eski Not",
+            "content_markdown": "İçerik",
+            "tags": [],
+            "pinned": false,
+            "created_at": now,
+            "updated_at": now,
+            "deleted_at": null
+        });
+        let legacy_note: Note = serde_json::from_value(legacy_json)?;
+        assert_eq!(legacy_note.folder, None);
         Ok(())
     }
 }

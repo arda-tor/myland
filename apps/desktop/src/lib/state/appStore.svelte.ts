@@ -104,6 +104,7 @@ export class MyLandAppStore {
   documents = $state<DocumentRecord[]>([]);
 
   selectedNoteId = $state<string | null>(null);
+  openNoteIds = $state<string[]>([]);
   commandPaletteOpen = $state(false);
   commandQuery = $state('');
   searchHits = $state<SearchHit[]>([]);
@@ -177,6 +178,21 @@ export class MyLandAppStore {
     this.quickCaptureFocusTick += 1;
   }
 
+  openNoteTab(noteId: string): void {
+    this.selectedNoteId = noteId;
+    if (!this.openNoteIds.includes(noteId)) {
+      this.openNoteIds = [...this.openNoteIds, noteId];
+    }
+  }
+
+  closeNoteTab(noteId: string): void {
+    const remaining = this.openNoteIds.filter((id) => id !== noteId);
+    this.openNoteIds = remaining;
+    if (this.selectedNoteId === noteId) {
+      this.selectedNoteId = remaining[remaining.length - 1] ?? null;
+    }
+  }
+
   isFavorite(serviceId: PersonalServiceId): boolean {
     return this.favorites.includes(serviceId);
   }
@@ -228,10 +244,17 @@ export class MyLandAppStore {
     this.subscriptions = subscriptions;
     this.documents = documents;
 
-    if (notes.length > 0 && (!this.selectedNoteId || !notes.some((n) => n.id === this.selectedNoteId))) {
+    const validNoteIds = new Set(notes.map((n) => n.id));
+    this.openNoteIds = this.openNoteIds.filter((id) => validNoteIds.has(id));
+
+    if (notes.length > 0 && (!this.selectedNoteId || !validNoteIds.has(this.selectedNoteId))) {
       this.selectedNoteId = notes[0].id;
     } else if (notes.length === 0) {
       this.selectedNoteId = null;
+    }
+
+    if (this.selectedNoteId && !this.openNoteIds.includes(this.selectedNoteId)) {
+      this.openNoteIds = [...this.openNoteIds, this.selectedNoteId];
     }
   }
 

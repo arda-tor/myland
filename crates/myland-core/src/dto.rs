@@ -304,6 +304,58 @@ impl DomainValidate for CreateHabitLogRequest {
 // Note DTOs
 // ---------------------------------------------------------------------------
 
+/// Validates and normalizes an optional note folder path.
+///
+/// Trims surrounding whitespace, converts empty strings to `None`, enforces a 120-character
+/// ceiling, and rejects path traversal (`..`), backslashes (`\`), leading/trailing slashes,
+/// consecutive slashes (`//`), empty path segments, and control characters.
+/// Nested folder paths such as `"Altyapı/Sunucu"` are permitted.
+pub fn normalize_folder(raw: Option<&str>) -> Result<Option<String>, DomainError> {
+    let Some(value) = raw else {
+        return Ok(None);
+    };
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.chars().count() > 120 {
+        return Err(DomainError::Validation(
+            "folder must be at most 120 characters".to_owned(),
+        ));
+    }
+    if trimmed.contains("..") {
+        return Err(DomainError::Validation(
+            "folder must not contain '..'".to_owned(),
+        ));
+    }
+    if trimmed.contains('\\') {
+        return Err(DomainError::Validation(
+            "folder must not contain '\\'".to_owned(),
+        ));
+    }
+    if trimmed.starts_with('/') || trimmed.ends_with('/') {
+        return Err(DomainError::Validation(
+            "folder must not start or end with '/'".to_owned(),
+        ));
+    }
+    if trimmed.contains("//") {
+        return Err(DomainError::Validation(
+            "folder must not contain '//'".to_owned(),
+        ));
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(DomainError::Validation(
+            "folder must not contain control characters".to_owned(),
+        ));
+    }
+    if trimmed.split('/').any(|segment| segment.trim().is_empty()) {
+        return Err(DomainError::Validation(
+            "folder segments must not be empty".to_owned(),
+        ));
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
 /// Request payload to create a Markdown note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct CreateNoteRequest {
@@ -315,6 +367,9 @@ pub struct CreateNoteRequest {
     /// Tags (at most 20 tags, each 1..=40 chars).
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Optional hierarchical folder path (e.g. `"Altyapı/Sunucu"`). Empty normalizes to `None`.
+    #[serde(default)]
+    pub folder: Option<String>,
     /// Whether pinned (defaults to `false`).
     #[serde(default)]
     pub pinned: Option<bool>,
@@ -329,6 +384,7 @@ impl DomainValidate for CreateNoteRequest {
             ));
         }
         validate_tags(&self.tags)?;
+        let _ = normalize_folder(self.folder.as_deref())?;
         Ok(())
     }
 }
@@ -345,6 +401,12 @@ pub struct UpdateNoteRequest {
     /// Updated tags list.
     #[serde(default)]
     pub tags: Option<Vec<String>>,
+    /// Updated folder path (`Some("")` clears the folder to vault root; `None` leaves unchanged).
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// Clear folder explicitly back to vault root when `true`.
+    #[serde(default)]
+    pub clear_folder: bool,
     /// Updated pinned flag.
     #[serde(default)]
     pub pinned: Option<bool>,
@@ -364,6 +426,9 @@ impl DomainValidate for UpdateNoteRequest {
         }
         if let Some(tags) = &self.tags {
             validate_tags(tags)?;
+        }
+        if let Some(folder) = &self.folder {
+            let _ = normalize_folder(Some(folder.as_str()))?;
         }
         Ok(())
     }

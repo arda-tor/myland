@@ -1,8 +1,18 @@
 <script lang="ts">
-  import { Badge, Button, Card, EmptyState, Input, PageHeader, Textarea } from '@myland/ui';
+  import { Button } from '@myland/ui';
+  import KnowledgeGraph from '../components/notes/KnowledgeGraph.svelte';
+  import VaultEditor from '../components/notes/VaultEditor.svelte';
+  import VaultExplorer from '../components/notes/VaultExplorer.svelte';
+  import VaultInspector from '../components/notes/VaultInspector.svelte';
+  import type { Note } from '../lib/api/index.js';
   import type { MyLandAppStore } from '../lib/state/appStore.svelte.js';
-  import { formatDateTime } from '../lib/utils/dates.js';
-  import { renderSafeMarkdown } from '../lib/utils/markdown.js';
+  import {
+    buildFolderTree,
+    computeBacklinks,
+    computeOutgoingLinks,
+    normalizeFolderPath,
+    resolveNoteByTitle,
+  } from '../lib/utils/vault.js';
 
   interface Props {
     store: MyLandAppStore;
@@ -10,372 +20,357 @@
 
   let { store }: Props = $props();
 
-  let searchTerm = $state('');
-  let activeTag = $state<string | null>(null);
-  let editorMode = $state<'edit' | 'preview'>('edit');
+  let explorerOpen = $state(true);
+  // Default inspector collapsed below 1360px so 1280x720 laptops keep generous editor space
+  let inspectorOpen = $state(typeof window !== 'undefined' ? window.innerWidth >= 1360 : true);
+  let graphMode = $state(false);
+  let extraFolders = $state<string[]>([]);
+  let scrollToSlug = $state<string | null>(null);
 
+  let loadedNoteId = $state<string | null>(null);
   let draftTitle = $state('');
   let draftContent = $state('');
-  let draftTagsText = $state('');
-  let loadedNoteId = $state<string | null>(null);
+  let draftFolder = $state('');
+  let draftTags = $state<string[]>([]);
+
+  const activeNote = $derived(
+    store.notes.find((n) => n.id === store.selectedNoteId) ?? store.notes[0] ?? null
+  );
+
+  // Sync active draft whenever activeNote changes
+  $effect(() => {
+    if (activeNote) {
+      if (!store.openNoteIds.includes(activeNote.id)) {
+        store.openNoteTab(activeNote.id);
+      }
+      if (activeNote.id !== loadedNoteId) {
+        loadedNoteId = activeNote.id;
+        draftTitle = activeNote.title;
+        draftContent = activeNote.content_markdown;
+        draftFolder = activeNote.folder ?? '';
+        draftTags = [...activeNote.tags];
+        scrollToSlug = null;
+      }
+    } else if (loadedNoteId !== null) {
+      loadedNoteId = null;
+      draftTitle = '';
+      draftContent = '';
+      draftFolder = '';
+      draftTags = [];
+    }
+  });
+
+  const openTabNotes = $derived(
+    store.openNoteIds
+      .map((id) => store.notes.find((n) => n.id === id))
+      .filter((n): n is Note => n !== undefined)
+  );
+
+  const isDirty = $derived.by(() => {
+    if (!activeNote) return false;
+    const normalizedDraftFolder = normalizeFolderPath(draftFolder) ?? '';
+    const normalizedNoteFolder = activeNote.folder ?? '';
+    return (
+      draftTitle.trim() !== activeNote.title ||
+      draftContent !== activeNote.content_markdown ||
+      normalizedDraftFolder !== normalizedNoteFolder ||
+      draftTags.join('\u0000') !== activeNote.tags.join('\u0000')
+    );
+  });
+
+  const folderTree = $derived(buildFolderTree(store.notes, extraFolders));
 
   const allTags = $derived.by(() => {
     const set = new Set<string>();
     for (const note of store.notes) {
-      for (const tag of note.tags) {
-        set.add(tag);
-      }
+      for (const tag of note.tags) set.add(tag);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
   });
 
-  const filteredNotes = $derived(
-    store.notes.filter((note) => {
-      if (activeTag && !note.tags.includes(activeTag)) return false;
-      const term = searchTerm.trim().toLocaleLowerCase('tr-TR');
-      if (!term) return true;
-      const hay = `${note.title} ${note.content_markdown} ${note.tags.join(' ')}`.toLocaleLowerCase(
-        'tr-TR'
-      );
-      return hay.includes(term);
-    })
-  );
-
-  const selectedNote = $derived(
-    store.notes.find((n) => n.id === store.selectedNoteId) ?? filteredNotes[0] ?? null
-  );
-
-  $effect(() => {
-    if (selectedNote && selectedNote.id !== loadedNoteId) {
-      loadedNoteId = selectedNote.id;
-      draftTitle = selectedNote.title;
-      draftContent = selectedNote.content_markdown;
-      draftTagsText = selectedNote.tags.join(', ');
-    } else if (!selectedNote) {
-      loadedNoteId = null;
-      draftTitle = '';
-      draftContent = '';
-      draftTagsText = '';
-    }
+  const backlinks = $derived(computeBacklinks(store.notes, activeNote));
+  const outgoing = $derived.by(() => {
+    if (!activeNote) return [];
+    return computeOutgoingLinks(store.notes, {
+      ...activeNote,
+      content_markdown: draftContent,
+    });
   });
 
-  async function handleCreateNote(): Promise<void> {
+  function selectNote(noteId: string): void {
+    store.openNoteTab(noteId);
+    graphMode = false;
+  }
+
+  function closeTab(noteId: string): void {
+    store.closeNoteTab(noteId);
+  }
+
+  async function createNoteInFolder(folder: string | null, customTitle?: string): Promise<void> {
+    const title = customTitle?.trim() || 'Yeni not';
     const created = await store.createNote({
-      title: 'Yeni not',
-      content_markdown: '# Başlık\n\nNot içeriğini buraya yazın.',
-      tags: activeTag ? [activeTag] : [],
+      title,
+      folder: folder ?? null,
+      content_markdown: `# ${title}\n\nNot içeriğini buraya yazın.`,
+      tags: [],
       pinned: false,
     });
     if (created) {
       loadedNoteId = created.id;
       draftTitle = created.title;
       draftContent = created.content_markdown;
-      draftTagsText = created.tags.join(', ');
-      editorMode = 'edit';
+      draftFolder = created.folder ?? '';
+      draftTags = [...created.tags];
+      selectNote(created.id);
     }
   }
 
-  async function handleSaveNote(): Promise<void> {
-    if (!selectedNote) return;
-    const tags = draftTagsText
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean);
-    await store.updateNote(selectedNote.id, {
-      title: draftTitle.trim() || selectedNote.title,
+  function handleCreateFolder(folderPath: string): void {
+    if (!extraFolders.includes(folderPath)) {
+      extraFolders = [...extraFolders, folderPath];
+    }
+  }
+
+  async function handleSave(): Promise<void> {
+    if (!activeNote) return;
+    const normalizedFolder = normalizeFolderPath(draftFolder);
+    const shouldClearFolder = normalizedFolder === null && activeNote.folder !== null;
+    const updated = await store.updateNote(activeNote.id, {
+      title: draftTitle.trim() || activeNote.title,
       content_markdown: draftContent,
-      tags,
+      tags: draftTags,
+      folder: normalizedFolder,
+      clear_folder: shouldClearFolder,
     });
+    if (updated) {
+      draftTitle = updated.title;
+      draftContent = updated.content_markdown;
+      draftFolder = updated.folder ?? '';
+      draftTags = [...updated.tags];
+    }
   }
 
   async function handleTogglePin(): Promise<void> {
-    if (!selectedNote) return;
-    await store.updateNote(selectedNote.id, { pinned: !selectedNote.pinned });
+    if (!activeNote) return;
+    await store.updateNote(activeNote.id, { pinned: !activeNote.pinned });
   }
 
-  async function handleDeleteNote(): Promise<void> {
-    if (!selectedNote) return;
-    await store.deleteNote(selectedNote.id);
+  async function handleDelete(): Promise<void> {
+    if (!activeNote) return;
+    const removedId = activeNote.id;
+    await store.deleteNote(removedId);
+    store.closeNoteTab(removedId);
+  }
+
+  async function handleWikiLinkClick(target: string, resolved: boolean): Promise<void> {
+    const existing = resolveNoteByTitle(store.notes, target);
+    if (existing) {
+      selectNote(existing.id);
+      return;
+    }
+    if (!resolved && !store.isOfflineReadOnly) {
+      await createNoteInFolder(activeNote?.folder ?? null, target);
+    }
+  }
+
+  async function handleCreateMissingNote(title: string): Promise<void> {
+    if (store.isOfflineReadOnly) return;
+    await createNoteInFolder(activeNote?.folder ?? null, title);
+  }
+
+  async function handleChecklistToggle(updatedMarkdown: string): Promise<void> {
+    draftContent = updatedMarkdown;
+    if (!activeNote || store.isOfflineReadOnly) return;
+    await store.updateNote(activeNote.id, { content_markdown: updatedMarkdown });
+  }
+
+  function handleToggleInspector(): void {
+    const next = !inspectorOpen;
+    inspectorOpen = next;
+    // Keep wide editor space on 1280px laptops when opening Inspector
+    if (next && typeof window !== 'undefined' && window.innerWidth < 1360) {
+      explorerOpen = false;
+    }
+  }
+
+  function handleToggleExplorer(): void {
+    const next = !explorerOpen;
+    explorerOpen = next;
+    if (next && typeof window !== 'undefined' && window.innerWidth < 1360) {
+      inspectorOpen = false;
+    }
   }
 </script>
 
-<PageHeader
-  eyebrow="Bilgi ve Arşiv"
-  title="Notlar ve bilgi kasası"
-  subtitle="Markdown notlarınızı etiketleyin, sabitleyin ve çevrimdışı modda anında arayın."
+<section
+  class="vault-shell {explorerOpen ? '' : 'vault-shell--no-left'} {inspectorOpen && !graphMode
+    ? ''
+    : 'vault-shell--no-right'}"
+  aria-label="Bilgi Kasası Çalışma Alanı"
 >
-  {#snippet actions()}
-    <Button
-      variant="primary"
-      disabled={store.isOfflineReadOnly}
-      title={store.isOfflineReadOnly ? 'Çevrimdışı salt okunur modda kapalı' : 'Yeni not oluştur'}
-      onclick={handleCreateNote}
-    >
-      Yeni not
-    </Button>
-  {/snippet}
-</PageHeader>
+  {#if explorerOpen}
+    <VaultExplorer
+      notes={store.notes}
+      activeNoteId={activeNote?.id ?? null}
+      {extraFolders}
+      readOnly={store.isOfflineReadOnly}
+      graphActive={graphMode}
+      onSelectNote={selectNote}
+      onCreateNote={(folder) => void createNoteInFolder(folder)}
+      onCreateFolder={handleCreateFolder}
+      onOpenFullGraph={() => (graphMode = !graphMode)}
+      onCollapse={handleToggleExplorer}
+    />
+  {/if}
 
-<div class="notes-layout">
-  <Card title="Notlar" subtitle={`${filteredNotes.length} not listeleniyor`}>
-    <div class="stack-md">
-      <Input
-        label="Notlarda ara"
-        placeholder="Başlık, içerik veya etiket..."
-        bind:value={searchTerm}
-      />
-
-      {#if allTags.length > 0}
-        <div class="tag-strip" role="group" aria-label="Etiket filtreleri">
-          <button
-            type="button"
-            class="tag-btn {activeTag === null ? 'tag-btn--active' : ''}"
-            onclick={() => (activeTag = null)}
-          >
-            Tümü
-          </button>
-          {#each allTags as tag (tag)}
-            <button
-              type="button"
-              class="tag-btn {activeTag === tag ? 'tag-btn--active' : ''}"
-              onclick={() => (activeTag = activeTag === tag ? null : tag)}
-            >
-              #{tag}
-            </button>
-          {/each}
-        </div>
-      {/if}
-
-      {#if filteredNotes.length === 0}
-        <EmptyState
-          title="Eşleşen not bulunamadı"
-          description="Arama metnini değiştirebilir veya yeni bir not oluşturabilirsiniz."
-        />
-      {:else}
-        <ul class="note-list">
-          {#each filteredNotes as note (note.id)}
-            {@const isSelected = selectedNote?.id === note.id}
-            <li>
-              <button
-                type="button"
-                class="note-item {isSelected ? 'note-item--active' : ''}"
-                onclick={() => {
-                  store.selectedNoteId = note.id;
-                }}
-              >
-                <span class="note-item__head">
-                  <span class="note-item__title">{note.title}</span>
-                  {#if note.pinned}
-                    <Badge tone="accent" label="Sabit" />
-                  {/if}
-                </span>
-                <span class="note-item__meta">
-                  {formatDateTime(note.updated_at)}
-                  {#if note.tags.length > 0}
-                    · {note.tags.join(', ')}
-                  {/if}
-                </span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </div>
-  </Card>
-
-  <Card title={selectedNote ? selectedNote.title : 'Not düzenleyici'}>
-    {#snippet headerActions()}
-      {#if selectedNote}
-        <div class="row-inline">
-          <Button
-            variant="secondary"
-            onclick={() => (editorMode = editorMode === 'edit' ? 'preview' : 'edit')}
-          >
-            {editorMode === 'edit' ? 'Önizleme' : 'Düzenle'}
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={store.isOfflineReadOnly}
-            onclick={handleTogglePin}
-          >
-            {selectedNote.pinned ? 'Sabitlemeyi kaldır' : 'Sabitle'}
-          </Button>
-        </div>
-      {/if}
-    {/snippet}
-
-    {#if !selectedNote}
-      <EmptyState
-        title="Seçili not yok"
-        description="Soldaki listeden bir not seçin veya yeni bir not oluşturun."
-      />
-    {:else if editorMode === 'preview'}
-      <div class="stack-md">
-        {#if selectedNote.tags.length > 0}
+  <div class="vault-center">
+    {#if graphMode}
+      <div class="full-graph-pane">
+        <div class="full-graph-head">
           <div class="row-inline">
-            {#each selectedNote.tags as tag (tag)}
-              <Badge tone="neutral" label={`#${tag}`} />
-            {/each}
+            {#if !explorerOpen}
+              <Button variant="secondary" onclick={handleToggleExplorer}>Gezgini aç</Button>
+            {/if}
+            <div>
+              <h1 class="full-graph-title">Tüm bilgi kasası grafiği</h1>
+              <p class="text-label">
+                Wiki bağlantıları (düz) ve ortak etiket ilişkileri (kesikli). Düğümleri sürükleyin veya tıklayarak nota gidin.
+              </p>
+            </div>
           </div>
-        {/if}
-        <div class="markdown-preview">
-          {@html renderSafeMarkdown(draftContent)}
+          <Button variant="primary" onclick={() => (graphMode = false)}>
+            Editöre dön
+          </Button>
         </div>
+
+        <KnowledgeGraph
+          notes={store.notes}
+          activeNoteId={activeNote?.id ?? null}
+          mode="full"
+          allFolders={folderTree.allFolderPaths}
+          {allTags}
+          readOnly={store.isOfflineReadOnly}
+          onSelectNote={selectNote}
+          onCreateMissingNote={(title) => void handleCreateMissingNote(title)}
+        />
       </div>
     {:else}
-      <div class="stack-md">
-        <Input
-          label="Başlık"
-          disabled={store.isOfflineReadOnly}
-          bind:value={draftTitle}
-        />
-        <Input
-          label="Etiketler (virgülle ayırın)"
-          placeholder="sunucu, altyapı, ev"
-          disabled={store.isOfflineReadOnly}
-          bind:value={draftTagsText}
-        />
-        <Textarea
-          label="Markdown içeriği"
-          rows={12}
-          disabled={store.isOfflineReadOnly}
-          bind:value={draftContent}
-        />
-        <div class="row-between">
-          <Button
-            variant="secondary"
-            disabled={store.isOfflineReadOnly}
-            onclick={handleDeleteNote}
-          >
-            Notu sil
-          </Button>
-          <Button
-            variant="primary"
-            disabled={store.isOfflineReadOnly}
-            onclick={handleSaveNote}
-          >
-            Değişiklikleri kaydet
-          </Button>
-        </div>
-      </div>
+      <VaultEditor
+        notes={store.notes}
+        {openTabNotes}
+        {activeNote}
+        allFolderPaths={folderTree.allFolderPaths}
+        {draftTitle}
+        {draftContent}
+        {draftFolder}
+        {draftTags}
+        {isDirty}
+        readOnly={store.isOfflineReadOnly}
+        showShortcutHints={store.showShortcutHints}
+        {explorerOpen}
+        {inspectorOpen}
+        {graphMode}
+        backlinksCount={backlinks.length}
+        outgoingCount={outgoing.length}
+        {scrollToSlug}
+        onDraftChange={(patch) => {
+          if (patch.title !== undefined) draftTitle = patch.title;
+          if (patch.content !== undefined) draftContent = patch.content;
+          if (patch.folder !== undefined) draftFolder = patch.folder;
+          if (patch.tags !== undefined) draftTags = patch.tags;
+        }}
+        onSwitchTab={selectNote}
+        onCloseTab={closeTab}
+        onSave={() => void handleSave()}
+        onTogglePin={() => void handleTogglePin()}
+        onDelete={() => void handleDelete()}
+        onCreateNote={() => void createNoteInFolder(null)}
+        onToggleExplorer={handleToggleExplorer}
+        onToggleInspector={handleToggleInspector}
+        onToggleGraph={() => (graphMode = !graphMode)}
+        onWikiLinkClick={(target, resolved) => void handleWikiLinkClick(target, resolved)}
+        onChecklistToggle={(md) => void handleChecklistToggle(md)}
+      />
     {/if}
-  </Card>
-</div>
+  </div>
+
+  {#if inspectorOpen && !graphMode}
+    <VaultInspector
+      notes={store.notes}
+      {activeNote}
+      draftMarkdown={draftContent}
+      readOnly={store.isOfflineReadOnly}
+      onSelectNote={selectNote}
+      onCreateMissingNote={(title) => void handleCreateMissingNote(title)}
+      onSelectHeading={(slug) => {
+        scrollToSlug = null;
+        queueMicrotask(() => {
+          scrollToSlug = slug;
+        });
+      }}
+      onOpenFullGraph={() => (graphMode = true)}
+    />
+  {/if}
+</section>
 
 <style>
-  .notes-layout {
+  .vault-shell {
     display: grid;
-    grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
-    gap: var(--s-5);
-    align-items: start;
+    grid-template-columns: 240px minmax(0, 1fr) 272px;
+    min-height: calc(100vh - var(--topbar-h, 52px) - var(--s-5) * 2);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background-color: var(--card);
+    overflow: hidden;
+    min-width: 0;
+    max-width: 100%;
   }
 
-  .tag-strip {
+  .vault-shell--no-left {
+    grid-template-columns: minmax(0, 1fr) 272px;
+  }
+
+  .vault-shell--no-right {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .vault-shell--no-left.vault-shell--no-right {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vault-center {
+    min-width: 0;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .full-graph-pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+    padding: var(--s-5);
+    min-width: 0;
+  }
+
+  .full-graph-head {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--s-2);
-  }
-
-  .tag-btn {
-    min-height: var(--btn-h);
-    padding: 0 var(--s-3);
-    border-radius: var(--r-sm);
-    border: 1px solid var(--line-strong);
-    background-color: var(--surface);
-    color: var(--muted);
-    font-size: var(--t-label);
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .tag-btn--active {
-    background-color: var(--action-soft);
-    color: var(--action-soft-ink);
-    border-color: var(--action);
-  }
-
-  .note-list {
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-2);
-    margin: 0;
-    padding: 0;
-  }
-
-  .note-item {
-    width: 100%;
-    min-height: var(--btn-h);
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-1);
-    padding: var(--s-3);
-    border-radius: var(--r-md);
-    border: 1px solid var(--line);
-    background-color: var(--surface);
-    color: var(--ink);
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .note-item--active {
-    border-color: var(--action);
-    background-color: var(--action-soft);
-  }
-
-  .note-item__head {
-    display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--s-2);
-  }
-
-  .note-item__title {
-    font-size: var(--t-body);
-    font-weight: 500;
-    color: var(--ink);
-  }
-
-  .note-item__meta {
-    font-size: var(--t-label);
-    color: var(--muted);
-  }
-
-  .markdown-preview {
-    display: flex;
-    flex-direction: column;
     gap: var(--s-3);
-    font-size: var(--t-body);
-    line-height: var(--lh-body);
-    color: var(--ink);
   }
 
-  .markdown-preview :global(h2),
-  .markdown-preview :global(h3),
-  .markdown-preview :global(h4) {
-    color: var(--ink);
+  .full-graph-title {
+    font-size: var(--t-h2);
     font-weight: 600;
-    margin-top: var(--s-2);
-  }
-
-  .markdown-preview :global(ul) {
-    padding-left: var(--s-5);
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-2);
-  }
-
-  .markdown-preview :global(code) {
-    font-family: var(--font-mono);
-    font-size: var(--t-small);
-    padding: 2px var(--s-1);
-    border-radius: var(--r-sm);
-    background-color: var(--surface);
-    border: 1px solid var(--line);
+    color: var(--ink);
   }
 
   @media (max-width: 960px) {
-    .notes-layout {
+    .vault-shell,
+    .vault-shell--no-left,
+    .vault-shell--no-right {
       grid-template-columns: 1fr;
     }
   }

@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS notes (
     title TEXT NOT NULL,
     content_markdown TEXT NOT NULL,
     tags_json TEXT NOT NULL,
+    folder TEXT,
     pinned INTEGER NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -163,6 +164,7 @@ impl SqliteCache {
     fn init(conn: Connection) -> Result<Self, LocalError> {
         conn.execute_batch(SCHEMA_SQL)
             .map_err(|err| LocalError::Storage(format!("failed to initialize schema: {err}")))?;
+        ensure_notes_folder_column(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -594,7 +596,7 @@ impl SqliteCache {
         let conn = self.lock_conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, title, content_markdown, tags_json, pinned, created_at, updated_at, deleted_at
+                "SELECT id, title, content_markdown, tags_json, folder, pinned, created_at, updated_at, deleted_at
                  FROM notes
                  WHERE deleted_at IS NULL
                  ORDER BY pinned DESC, updated_at DESC",
@@ -608,10 +610,11 @@ impl SqliteCache {
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
-                    row.get::<_, i64>(4)?,
-                    row.get::<_, String>(5)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, i64>(5)?,
                     row.get::<_, String>(6)?,
-                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, String>(7)?,
+                    row.get::<_, Option<String>>(8)?,
                 ))
             })
             .map_err(storage_err)?;
@@ -623,6 +626,7 @@ impl SqliteCache {
                 title,
                 content_markdown,
                 tags_json,
+                folder,
                 pinned,
                 created_at,
                 updated_at,
@@ -636,6 +640,7 @@ impl SqliteCache {
                 title,
                 content_markdown,
                 tags,
+                folder,
                 pinned: pinned != 0,
                 created_at: parse_dt(&created_at)?,
                 updated_at: parse_dt(&updated_at)?,
@@ -1208,12 +1213,13 @@ fn upsert_note_tx(tx: &rusqlite::Transaction<'_>, note: &Note) -> Result<(), Loc
     let tags_json = serde_json::to_string(&note.tags)
         .map_err(|err| LocalError::Storage(format!("failed to serialize note tags: {err}")))?;
     tx.execute(
-        "INSERT INTO notes (id, title, content_markdown, tags_json, pinned, created_at, updated_at, deleted_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO notes (id, title, content_markdown, tags_json, folder, pinned, created_at, updated_at, deleted_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             content_markdown = excluded.content_markdown,
             tags_json = excluded.tags_json,
+            folder = excluded.folder,
             pinned = excluded.pinned,
             updated_at = excluded.updated_at,
             deleted_at = excluded.deleted_at",
@@ -1222,6 +1228,7 @@ fn upsert_note_tx(tx: &rusqlite::Transaction<'_>, note: &Note) -> Result<(), Loc
             note.title,
             note.content_markdown,
             tags_json,
+            note.folder,
             i64::from(note.pinned),
             note.created_at.to_rfc3339(),
             note.updated_at.to_rfc3339(),
@@ -1230,7 +1237,12 @@ fn upsert_note_tx(tx: &rusqlite::Transaction<'_>, note: &Note) -> Result<(), Loc
     )
     .map_err(storage_err)?;
 
-    let body = format!("{} {}", note.tags.join(" "), note.content_markdown);
+    let body = format!(
+        "{} {} {}",
+        note.folder.as_deref().unwrap_or_default(),
+        note.tags.join(" "),
+        note.content_markdown,
+    );
     upsert_search_entry_tx(
         tx,
         note.id,
@@ -1427,6 +1439,30 @@ fn build_fts5_query(raw: &str) -> Option<String> {
     } else {
         Some(tokens.join(" AND "))
     }
+}
+
+/// Backwards-compatible migration ensuring existing SQLite cache files receive `notes.folder`.
+fn ensure_notes_folder_column(conn: &Connection) -> Result<(), LocalError> {
+    let mut stmt = conn
+        .prepare("PRAGMA table_info(notes);")
+        .map_err(storage_err)?;
+    let has_folder = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(storage_err)?
+        .filter_map(Result::ok)
+        .any(|col| col == "folder");
+
+    if !has_folder {
+        conn.execute("ALTER TABLE notes ADD COLUMN folder TEXT;", [])
+            .map_err(storage_err)?;
+    }
+
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notes_folder ON notes(folder) WHERE deleted_at IS NULL;",
+        [],
+    )
+    .map_err(storage_err)?;
+    Ok(())
 }
 
 #[allow(clippy::needless_pass_by_value)]

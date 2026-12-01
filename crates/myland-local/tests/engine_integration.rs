@@ -84,6 +84,7 @@ fn sample_delta() -> Result<SyncDeltaResponse, Box<dyn Error>> {
                 title: "VPS Yedekleme Prosedürü".to_owned(),
                 content_markdown: "# Yedekleme\nPostgreSQL pg_dump ile günlük arşiv.".to_owned(),
                 tags: vec!["sunucu".to_owned(), "yedek".to_owned()],
+                folder: Some("Altyapı/Sunucu".to_owned()),
                 pinned: true,
                 created_at: now,
                 updated_at: now,
@@ -167,6 +168,50 @@ fn sqlite_wal_mode_and_file_token_store_permissions() -> Result<(), Box<dyn Erro
     Ok(())
 }
 
+#[test]
+fn legacy_sqlite_cache_without_folder_column_migrates_cleanly() -> Result<(), Box<dyn Error>> {
+    let dir = TempDir::new()?;
+    let db_path = dir.path().join("legacy-cache.sqlite");
+
+    // Simulate pre-v2 SQLite schema without `notes.folder`.
+    {
+        let conn = rusqlite::Connection::open(&db_path)?;
+        conn.execute_batch(
+            "CREATE TABLE notes (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                content_markdown TEXT NOT NULL,
+                tags_json TEXT NOT NULL,
+                pinned INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                deleted_at TEXT
+            );",
+        )?;
+    }
+
+    let cache = SqliteCache::open(&db_path)?;
+    let now = Utc::now();
+    let note = Note {
+        id: EntityId::new(),
+        title: "Eski DB Notu".to_owned(),
+        content_markdown: "Klasör göçü doğrulaması.".to_owned(),
+        tags: vec!["migrasyon".to_owned()],
+        folder: Some("Altyapı/Sunucu".to_owned()),
+        pinned: false,
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+    };
+    cache.upsert_note(&note)?;
+
+    let loaded = cache.list_notes()?;
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].folder.as_deref(), Some("Altyapı/Sunucu"));
+    assert_eq!(cache.universal_search("Altyapı", 10)?.len(), 1);
+    Ok(())
+}
+
 #[tokio::test]
 async fn delta_sync_populates_cache_and_fts5_search_works() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
@@ -195,7 +240,9 @@ async fn delta_sync_populates_cache_and_fts5_search_works() -> Result<(), Box<dy
     assert_eq!(engine.list_tasks()?.len(), 1);
     assert_eq!(engine.list_habits()?.len(), 1);
     assert_eq!(engine.list_habit_logs(None)?.len(), 1);
-    assert_eq!(engine.list_notes()?.len(), 1);
+    let notes = engine.list_notes()?;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].folder.as_deref(), Some("Altyapı/Sunucu"));
     assert_eq!(engine.list_transactions()?.len(), 1);
     assert_eq!(engine.list_subscriptions()?.len(), 1);
     assert_eq!(engine.list_documents()?.len(), 1);
@@ -207,6 +254,10 @@ async fn delta_sync_populates_cache_and_fts5_search_works() -> Result<(), Box<dy
     let note_hits = engine.universal_search("pg_dump", 10)?;
     assert_eq!(note_hits.len(), 1);
     assert_eq!(note_hits[0].module, ModuleId::Notes);
+
+    let folder_hits = engine.universal_search("Altyapı", 10)?;
+    assert_eq!(folder_hits.len(), 1);
+    assert_eq!(folder_hits[0].module, ModuleId::Notes);
 
     let sub_hits = engine.universal_search("Hetzner", 10)?;
     assert_eq!(sub_hits.len(), 1);
@@ -359,6 +410,7 @@ async fn offline_read_only_serves_reads_and_blocks_every_write() -> Result<(), B
                 title: "Çevrimdışı not".to_owned(),
                 content_markdown: "Deneme".to_owned(),
                 tags: Vec::new(),
+                folder: Some("Kişisel".to_owned()),
                 pinned: Some(false),
             })
             .await,

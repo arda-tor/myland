@@ -116,6 +116,7 @@ export interface Note {
   title: string;
   content_markdown: string;
   tags: string[];
+  folder: string | null;
   pinned: boolean;
   created_at: string;
   updated_at: string;
@@ -126,6 +127,7 @@ export interface CreateNoteRequest {
   title: string;
   content_markdown: string;
   tags: string[];
+  folder?: string | null;
   pinned?: boolean;
 }
 
@@ -133,6 +135,8 @@ export interface UpdateNoteRequest {
   title?: string;
   content_markdown?: string;
   tags?: string[];
+  folder?: string | null;
+  clear_folder?: boolean;
   pinned?: boolean;
 }
 

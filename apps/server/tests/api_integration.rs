@@ -369,12 +369,14 @@ async fn seed_notes_and_documents(
             title: "VPS Kurulum Notları".to_owned(),
             content_markdown: "# Caddy + Postgres\nTLS otomatik.".to_owned(),
             tags: vec!["vps".to_owned(), "linux".to_owned()],
+            folder: Some("Altyapı/Sunucu".to_owned()),
             pinned: Some(true),
         }),
     )
     .await?;
     assert_eq!(n_st, StatusCode::CREATED);
     let note: Note = decode(&n_b)?;
+    assert_eq!(note.folder.as_deref(), Some("Altyapı/Sunucu"));
 
     let (n_upd_st, _, n_upd_b) = send_json(
         app,
@@ -391,6 +393,7 @@ async fn seed_notes_and_documents(
     assert_eq!(n_upd_st, StatusCode::OK);
     let note: Note = decode(&n_upd_b)?;
     assert_eq!(note.title, "VPS Kurulum Rehberi");
+    assert_eq!(note.folder.as_deref(), Some("Altyapı/Sunucu"));
 
     let (doc_st, _, doc_b) = send_json(
         app,
@@ -720,6 +723,121 @@ async fn document_file_upload_download_and_path_traversal_protection() -> Result
     assert_eq!(store.get(doc_id).await?, payload);
     store.delete(doc_id).await?;
     assert!(store.get(doc_id).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn note_folders_crud_validation_and_sync() -> Result<(), Box<dyn Error>> {
+    let app = test_app()?;
+    let auth = bootstrap_owner(&app).await?;
+    let token = auth.tokens.access_token.as_str();
+
+    // Reject path traversal folder on create (422).
+    let (bad_st, _, bad_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/notes",
+        Some(token),
+        None,
+        Some(&CreateNoteRequest {
+            title: "Hatalı Klasör".to_owned(),
+            content_markdown: String::new(),
+            tags: Vec::new(),
+            folder: Some("../etc".to_owned()),
+            pinned: None,
+        }),
+    )
+    .await?;
+    assert_eq!(bad_st, StatusCode::UNPROCESSABLE_ENTITY);
+    let problem: ProblemDetails = decode(&bad_body)?;
+    assert_eq!(problem.status, 422);
+
+    // Create note with padded nested folder -> trimmed & stored.
+    let (c_st, _, c_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/notes",
+        Some(token),
+        None,
+        Some(&CreateNoteRequest {
+            title: "Yedekleme Planı".to_owned(),
+            content_markdown: "# Restic\nGünlük yedek.".to_owned(),
+            tags: vec!["yedek".to_owned()],
+            folder: Some("  Altyapı/Sunucu  ".to_owned()),
+            pinned: Some(false),
+        }),
+    )
+    .await?;
+    assert_eq!(c_st, StatusCode::CREATED);
+    let created: Note = decode(&c_body)?;
+    assert_eq!(created.folder.as_deref(), Some("Altyapı/Sunucu"));
+
+    // Move to a different nested folder and verify /api/v1/sync returns it.
+    let (u_st, _, u_body) = send_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/notes/{}", created.id),
+        Some(token),
+        None,
+        Some(&UpdateNoteRequest {
+            folder: Some("Projeler/MyLand".to_owned()),
+            ..UpdateNoteRequest::default()
+        }),
+    )
+    .await?;
+    assert_eq!(u_st, StatusCode::OK);
+    let moved: Note = decode(&u_body)?;
+    assert_eq!(moved.folder.as_deref(), Some("Projeler/MyLand"));
+
+    let (sync1_st, _, sync1_body) =
+        send_json::<()>(&app, Method::GET, "/api/v1/sync", Some(token), None, None).await?;
+    assert_eq!(sync1_st, StatusCode::OK);
+    let delta1: SyncDeltaResponse = decode(&sync1_body)?;
+    assert_eq!(delta1.notes.changed.len(), 1);
+    assert_eq!(
+        delta1.notes.changed[0].folder.as_deref(),
+        Some("Projeler/MyLand")
+    );
+
+    // Clear folder back to vault root via empty string, then verify incremental sync.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let cursor = delta1.server_cursor.to_rfc3339().replace('+', "%2B");
+    let (clr_st, _, clr_body) = send_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/notes/{}", created.id),
+        Some(token),
+        None,
+        Some(&UpdateNoteRequest {
+            folder: Some(String::new()),
+            ..UpdateNoteRequest::default()
+        }),
+    )
+    .await?;
+    assert_eq!(clr_st, StatusCode::OK);
+    let cleared: Note = decode(&clr_body)?;
+    assert_eq!(cleared.folder, None);
+
+    let (sync2_st, _, sync2_body) = send_json::<()>(
+        &app,
+        Method::GET,
+        &format!("/api/v1/sync?since={cursor}"),
+        Some(token),
+        None,
+        None,
+    )
+    .await?;
+    assert_eq!(sync2_st, StatusCode::OK);
+    let delta2: SyncDeltaResponse = decode(&sync2_body)?;
+    assert_eq!(delta2.notes.changed.len(), 1);
+    assert_eq!(delta2.notes.changed[0].folder, None);
+
+    // Verify OpenAPI schema exposes Note.folder.
+    let (spec_st, _, spec_body) =
+        send_json::<()>(&app, Method::GET, "/api/v1/openapi.json", None, None, None).await?;
+    assert_eq!(spec_st, StatusCode::OK);
+    let spec: serde_json::Value = decode(&spec_body)?;
+    assert!(spec["components"]["schemas"]["Note"]["properties"]["folder"].is_object());
     Ok(())
 }
 

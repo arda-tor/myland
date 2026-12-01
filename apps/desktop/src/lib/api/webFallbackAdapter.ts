@@ -1,5 +1,6 @@
 import { daysUntil, toIsoDate, todayIsoDate } from '../utils/dates.js';
 import type { Currency } from '../utils/money.js';
+import { normalizeFolderPath, validateFolderPath } from '../utils/vault.js';
 import {
   ClientApiError,
   OfflineReadOnlyError,
@@ -199,9 +200,34 @@ function createInitialDemoCache(): CacheState {
       {
         id: '01950000-0000-7000-8000-000000000301',
         title: 'MyLand VPS Yedekleme Planı',
-        content_markdown:
-          '# Günlük Yedekleme\n\n- PostgreSQL `pg_dump` çıktısı şifreli arşive alınır; bkz. [[Sunucu Kurtarma Kontrol Listesi]].\n- Belgeler dizini haftalık rsync ile ikinci diske aktarılır.\n- **Kurtarma testi** her ayın ilk pazar günü yapılır.',
-        tags: ['sunucu', 'altyapı'],
+        folder: 'Altyapı/Sunucu',
+        content_markdown: `# Günlük Yedekleme Mimarisi
+
+> [!IMPORTANT] Kritik Kural
+> Her yedekleme dosyası sunucudan çıkmadan önce şifrelenir ve SHA-256 özeti doğrulanır.
+
+## Otomatik Akış
+
+- [x] PostgreSQL günlük \`pg_dump\` zamanlayıcısını etkinleştir
+- [x] Şifreli arşivi ikincil depolama alanına aktar
+- [ ] Aylık tam geri yükleme tatbikatını tamamla
+
+Ayrıntılı kurtarma adımları için [[Sunucu Kurtarma Kontrol Listesi|Kurtarma Rehberi]] ve [[Docker ve Caddy Üretim Notları]] belgelerine bakın. Ağ topolojisi henüz [[Ev Ağ Diyagramı]] notunda taslak bekliyor.
+
+### Yedekleme Komutu
+
+\`\`\`bash
+pg_dump --format=custom --no-owner myland | zstd -19 > /backups/myland-$(date +%F).dump.zst
+\`\`\`
+
+| Katman | Sıklık | Saklama Süresi |
+| --- | --- | --- |
+| PostgreSQL | Günlük | 30 gün |
+| Belge Kasası | Haftalık | 90 gün |
+| Tam İmaj | Aylık | 6 ay |
+
+#sunucu #yedekleme`,
+        tags: ['sunucu', 'altyapı', 'yedek'],
         pinned: true,
         created_at: hoursAgoIso(120),
         updated_at: hoursAgoIso(2),
@@ -210,34 +236,194 @@ function createInitialDemoCache(): CacheState {
       {
         id: '01950000-0000-7000-8000-000000000302',
         title: '2026 Kişisel Bütçe Kuralları',
-        content_markdown:
-          '## Aylık Hedefler\n\n- Sabit abonelik yükü net gelirin %5 sınırını aşmamalı.\n- Acil durum fonu için her ay [[Kira ve Fatura Takvimi]] sonrası otomatik transfer yapılır.',
+        folder: 'Finans',
+        content_markdown: `# 2026 Bütçe Disiplini
+
+> [!TIP] Altın Oran
+> Sabit abonelik giderleri aylık net gelirin **%5** sınırının altında tutulmalıdır.
+
+## Gelir Dağılım Planı
+
+| Kalem | Hedef Oran | Not |
+| --- | --- | --- |
+| Konut ve Faturalar | %32 | [[Kira ve Fatura Takvimi]] üzerinden izlenir |
+| Acil Durum Fonu | %20 | Aylık otomatik transfer |
+| Yatırım ve Birikim | %25 | Uzun vadeli portföy |
+| Günlük Yaşam | %23 | Market, ulaşım, sağlık |
+
+## Aylık Kontrol Listesi
+
+- [x] Sabit abonelik listesini gözden geçir
+- [ ] Yıllık alan adı ve sunucu giderlerini [[MyLand VPS Yedekleme Planı]] maliyetleriyle eşleştir
+- [ ] [[2027 Vergi Planlaması]] taslağını başlat
+
+#finans #bütçe`,
         tags: ['finans', 'plan'],
         pinned: true,
         created_at: hoursAgoIso(96),
-        updated_at: hoursAgoIso(7),
+        updated_at: hoursAgoIso(5),
         deleted_at: null,
       },
       {
         id: '01950000-0000-7000-8000-000000000303',
-        title: 'Ev Taşınma ve Resmi Bildirim Listesi',
-        content_markdown:
-          '## Abonelik Devri\n\n- Doğalgaz ve elektrik sayaç fotoğrafı\n- Fiber internet nakil başvurusu\n- Nüfus adres kayıt bildirimi ve [[Kira Sözleşmesi 2026]] arşivi',
-        tags: ['ev', 'resmi'],
+        title: 'Sunucu Kurtarma Kontrol Listesi',
+        folder: 'Altyapı/Sunucu',
+        content_markdown: `# Acil Kurtarma Prosedürü
+
+> [!WARNING] Kesinti Önceliği
+> Önce veri bütünlüğünü doğrula, ardından Caddy TLS sertifikalarını yenile.
+
+## Hızlı Kurtarma Adımları
+
+- [x] Yeni VPS üzerinde Docker Engine ve Compose eklentisini kur
+- [x] \`deploy/docker-compose.prod.yml\` dosyasını yükle
+- [ ] En son [[MyLand VPS Yedekleme Planı]] arşivini geri yükle
+- [ ] \`GET /api/v1/health\` yanıtını doğrula
+
+### Sağlık Kontrolü
+
+\`\`\`bash
+curl -fsS https://myland.example.com/api/v1/health | jq .
+\`\`\`
+
+İlgili konfigürasyonlar: [[Docker ve Caddy Üretim Notları]] ve [[MyLand Mimari İlkeleri]].`,
+        tags: ['sunucu', 'güvenlik', 'altyapı'],
         pinned: false,
-        created_at: hoursAgoIso(160),
-        updated_at: hoursAgoIso(26),
+        created_at: hoursAgoIso(210),
+        updated_at: hoursAgoIso(9),
         deleted_at: null,
       },
       {
         id: '01950000-0000-7000-8000-000000000304',
-        title: 'Sunucu Kurtarma Kontrol Listesi',
-        content_markdown:
-          '## Acil Kurtarma Adımları\n\n- Yeni VPS kurulumunda Docker + Caddy yapılandırmasını `deploy/` dizininden ayağa kaldır.\n- En son şifreli `pg_dump` yedeğini doğrula ve `GET /api/v1/health` kontrolü yap.',
-        tags: ['sunucu', 'güvenlik'],
+        title: 'Docker ve Caddy Üretim Notları',
+        folder: 'Altyapı',
+        content_markdown: `# Üretim Dağıtım Mimarisi
+
+> [!NOTE] Sıfır Bakım TLS
+> Caddy reverse proxy, Let's Encrypt sertifikalarını otomatik yeniler ve HTTP/3 destekler.
+
+## Servis Katmanları
+
+- **Caddy**: TLS sonlandırma ve güvenlik başlıkları
+- **myland-server**: Rust + Axum 0.8 tek ikili dosya
+- **PostgreSQL 16**: Yerel hacim üzerinde WAL günlükleme
+
+## Kontrol Listesi
+
+- [x] Non-root konteyner kullanıcısını doğrula
+- [x] Sağlık denetim zaman aşımını 5 saniyeye ayarla
+- [ ] Kurtarma provasını [[Sunucu Kurtarma Kontrol Listesi]] ile birleştir
+
+Ayrıca bkz. [[MyLand Mimari İlkeleri|Mimari Kararlar]].`,
+        tags: ['altyapı', 'docker', 'sunucu'],
         pinned: false,
-        created_at: hoursAgoIso(210),
-        updated_at: hoursAgoIso(52),
+        created_at: hoursAgoIso(185),
+        updated_at: hoursAgoIso(18),
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000305',
+        title: 'Kira ve Fatura Takvimi',
+        folder: 'Finans',
+        content_markdown: `# Aylık Sabit Ödeme Takvimi
+
+## Ödeme Günleri
+
+| Gün | Kalem | Yöntem |
+| --- | --- | --- |
+| Ayın 1'i | Konut Kirası | Otomatik havale |
+| Ayın 6'sı | Fiber İnternet | Otomatik kart |
+| Ayın 11'i | Hetzner VPS | Sanal kart |
+| Ayın 18'i | Bulut Depolama | Sanal kart |
+
+## Kontroller
+
+- [x] Banka fatura üst limitlerini güncelle
+- [ ] Yıllık artış döneminde [[Ev Taşınma ve Resmi Bildirim Listesi]] kontrolünü yap
+
+Genel bütçe sınırları için [[2026 Kişisel Bütçe Kuralları]] notuna bakın.`,
+        tags: ['finans', 'fatura', 'ev'],
+        pinned: false,
+        created_at: hoursAgoIso(140),
+        updated_at: hoursAgoIso(24),
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000306',
+        title: 'MyLand Mimari İlkeleri',
+        folder: 'Projeler',
+        content_markdown: `# Çekirdek Mühendislik İlkeleri
+
+> [!TIP] Sadelik İlkesi
+> Çevrimdışı salt okunur yerel önbellek, CRDT karmaşıklığı olmadan anında okuma ve FTS5 araması sunar.
+
+## Temel Katmanlar
+
+1. \`myland-core\`: Saf domain modelleri ve tam sayı kuruş aritmetiği
+2. \`myland-local\`: SQLite WAL + FTS5 yerel önbellek motoru
+3. \`myland-server\`: Altıgen mimarili Rust + Axum + PostgreSQL API
+
+## Yol Haritası
+
+- [x] Sayfa 1: Kişisel Komuta Merkezi kabuğu
+- [x] Sayfa 2: 3 panelli Bilgi Kasası ve Graf görünümü
+- [ ] Sayfa 3: Finans ve abonelik analitik paneli
+
+Dağıtım detayları için [[Docker ve Caddy Üretim Notları]] ve [[MyLand VPS Yedekleme Planı]] notlarına bakın.
+
+\`\`\`toml
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+\`\`\``,
+        tags: ['proje', 'rust', 'mimari'],
+        pinned: false,
+        created_at: hoursAgoIso(110),
+        updated_at: hoursAgoIso(14),
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000307',
+        title: 'Ev Taşınma ve Resmi Bildirim Listesi',
+        folder: 'Kişisel',
+        content_markdown: `# Taşınma ve Resmi İşlemler
+
+## Abonelik ve Adres Devri
+
+- [x] Doğalgaz ve elektrik sayaç fotoğraflarını arşivle
+- [x] Fiber internet nakil randevusunu oluştur
+- [ ] Nüfus adres kayıt bildirimini e-Devlet üzerinden tamamla
+- [ ] Yeni ödeme düzenini [[Kira ve Fatura Takvimi]] tablosuna işle
+
+> [!NOTE] Belge Arşivi
+> Islak imzalı sözleşme kopyasını Belge ve Evrak Arşivi modülüne yüklemeyi unutma.`,
+        tags: ['ev', 'resmi', 'kişisel'],
+        pinned: false,
+        created_at: hoursAgoIso(160),
+        updated_at: hoursAgoIso(32),
+        deleted_at: null,
+      },
+      {
+        id: '01950000-0000-7000-8000-000000000308',
+        title: 'Hızlı Başlangıç ve Kasa Rehberi',
+        folder: null,
+        content_markdown: `# Bilgi Kasası Rehberi
+
+Bu kasa tüm kişisel notlarınızı klasörler, etiketler ve çift yönlü \`[[Wiki-Bağlantı]]\` ağıyla bir arada tutar.
+
+## Öne Çıkan Başlangıç Noktaları
+
+- Teknik altyapı: [[MyLand VPS Yedekleme Planı]] · [[Docker ve Caddy Üretim Notları]]
+- Proje tasarımı: [[MyLand Mimari İlkeleri]]
+- Mali disiplin: [[2026 Kişisel Bütçe Kuralları]]
+
+> [!TIP] Klavye Akışı
+> Editör içinde \`[[\` yazdığınızda otomatik bağlantı menüsü açılır; \`Ctrl+S\` ile anında kaydedebilirsiniz.`,
+        tags: ['rehber', 'plan'],
+        pinned: false,
+        created_at: hoursAgoIso(240),
+        updated_at: hoursAgoIso(40),
         deleted_at: null,
       },
     ],
@@ -784,15 +970,18 @@ export class WebFallbackMyLandClient implements MyLandClient {
     }
 
     for (const note of this.cache.notes) {
-      const hay = `${note.title} ${note.content_markdown} ${note.tags.join(' ')}`.toLocaleLowerCase(
-        'tr-TR'
-      );
+      const hay =
+        `${note.title} ${note.folder ?? ''} ${note.content_markdown} ${note.tags.join(' ')}`.toLocaleLowerCase(
+          'tr-TR'
+        );
       if (hay.includes(term)) {
         hits.push({
           id: note.id,
           module: 'notes',
           title: note.title,
-          snippet: note.content_markdown.replace(/\s+/g, ' ').slice(0, 96),
+          snippet: note.folder
+            ? `${note.folder} · ${note.content_markdown.replace(/\s+/g, ' ').slice(0, 80)}`
+            : note.content_markdown.replace(/\s+/g, ' ').slice(0, 96),
           updated_at: note.updated_at,
         });
       }
@@ -987,12 +1176,19 @@ export class WebFallbackMyLandClient implements MyLandClient {
     if (!req.title.trim()) {
       throw new ClientApiError('validation_error', 'Not başlığı boş olamaz.', 400);
     }
+    if (req.folder) {
+      const folderErr = validateFolderPath(req.folder);
+      if (folderErr) {
+        throw new ClientApiError('validation_error', folderErr, 400);
+      }
+    }
     const now = new Date().toISOString();
     const note: Note = {
       id: nextId('note'),
       title: req.title.trim(),
       content_markdown: req.content_markdown,
       tags: req.tags.map((t) => t.trim()).filter(Boolean),
+      folder: normalizeFolderPath(req.folder),
       pinned: req.pinned ?? false,
       created_at: now,
       updated_at: now,
@@ -1008,11 +1204,23 @@ export class WebFallbackMyLandClient implements MyLandClient {
     if (!existing) {
       throw new ClientApiError('not_found', 'Not bulunamadı.', 404);
     }
+    if (req.folder) {
+      const folderErr = validateFolderPath(req.folder);
+      if (folderErr) {
+        throw new ClientApiError('validation_error', folderErr, 400);
+      }
+    }
+    const nextFolder = req.clear_folder
+      ? null
+      : req.folder !== undefined
+        ? normalizeFolderPath(req.folder)
+        : existing.folder;
     const updated: Note = {
       ...existing,
       title: req.title !== undefined ? req.title.trim() : existing.title,
       content_markdown: req.content_markdown ?? existing.content_markdown,
       tags: req.tags !== undefined ? req.tags.map((t) => t.trim()).filter(Boolean) : existing.tags,
+      folder: nextFolder,
       pinned: req.pinned ?? existing.pinned,
       updated_at: new Date().toISOString(),
     };
