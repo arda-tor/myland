@@ -609,12 +609,15 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s-2);
+    min-width: 0;
   }
 
   .kpi-radar-name {
     font-size: var(--t-small);
     color: var(--ink);
     font-weight: 500;
+    flex: 1;
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -626,15 +629,18 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s-2);
+    min-width: 0;
   }
 
   .seg-tabs {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     padding: 2px;
     border-radius: var(--r-md);
     border: 1px solid var(--line-strong);
     background-color: var(--surface);
+    max-width: 100%;
   }
 
   .seg-tab {
@@ -681,6 +687,8 @@
     align-items: center;
     gap: var(--s-1);
     min-height: var(--row-h, 44px);
+    min-width: 0;
+    max-width: 100%;
   }
 
   .status-btn {

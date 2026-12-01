@@ -226,6 +226,8 @@
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
     box-shadow: inset 0 1px 0 var(--c-hi);
+    min-width: 0;
+    max-width: 100%;
   }
 
   .capture-form {
@@ -233,16 +235,19 @@
     flex-wrap: wrap;
     align-items: flex-end;
     gap: var(--s-3);
+    min-width: 0;
   }
 
   .capture-modes {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     padding: 2px;
     border-radius: var(--r-md);
     border: 1px solid var(--line-strong);
     background-color: var(--surface);
     flex-shrink: 0;
+    max-width: 100%;
   }
 
   .mode-btn {
@@ -273,7 +278,7 @@
     flex-wrap: wrap;
     align-items: flex-end;
     gap: var(--s-3);
-    flex: 1 1 380px;
+    flex: 1 1 280px;
     min-width: 0;
   }
 

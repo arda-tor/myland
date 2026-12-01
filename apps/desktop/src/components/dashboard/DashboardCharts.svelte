@@ -50,7 +50,8 @@
     </Button>
   {/snippet}
 
-  <div class="charts-grid">
+  <div class="charts-wrap">
+    <div class="charts-grid">
     <div class="chart-pane">
       <div class="row-between">
         <div class="legend">
@@ -213,13 +214,21 @@
       </div>
     </div>
   </div>
+  </div>
 </Card>
 
 <style>
+  .charts-wrap {
+    container-type: inline-size;
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .charts-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     gap: var(--s-5);
+    min-width: 0;
   }
 
   .chart-pane {
@@ -396,7 +405,7 @@
     color: var(--ink);
   }
 
-  @media (max-width: 820px) {
+  @container (max-width: 620px) {
     .charts-grid {
       grid-template-columns: 1fr;
     }

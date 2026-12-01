@@ -743,12 +743,15 @@
   .content {
     flex: 1;
     padding: var(--s-5);
+    min-width: 0;
+    overflow-x: clip;
   }
 
   .content__inner {
     width: 100%;
     max-width: 1320px;
     margin: 0 auto;
+    min-width: 0;
   }
 
   @media (max-width: 960px) {
