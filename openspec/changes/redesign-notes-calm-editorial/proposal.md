@@ -4,6 +4,10 @@ The current Notes / Knowledge Vault screen in `apps/desktop` (`NotesView.svelte`
 
 Related issue: MN-93.
 
+## Revision 2 (2026-12-03)
+
+The first implementation (PR #1) was rejected by the user as "too standard, not clean to read, cramped". Revision 2 keeps the data layer (quiet store writes, per-note autosave, delete confirmation, offline guard) and replaces the presentation: notes open as a **rendered live document** edited block by block (no raw Markdown by default), the Notes route goes **full-bleed** with the app sidebar shown as a rail below 1440px, the list gets date grouping and custom filter popovers instead of native form controls, and the document gets a dedicated editorial typography system (40px title, 18px/1.75 body, 720px column). Still no new dependency and no backend change.
+
 ## What Changes
 
 - **BREAKING (UI only):** Remove the 3-pane vault UI: `VaultExplorer.svelte`, `VaultEditor.svelte`, `VaultInspector.svelte`, `KnowledgeGraph.svelte`, the open-note tab bar, backlinks/outgoing/outline/graph panels, and the default split editor.

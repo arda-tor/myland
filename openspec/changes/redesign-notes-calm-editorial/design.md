@@ -18,6 +18,96 @@ MN-93 replaces the Obsidian-style 3-pane Knowledge Vault in `apps/desktop` with 
 | UI kit | `@myland/ui`: `Button` (`primary`/`secondary`, `iconOnly`, `ariaPressed`), `Modal` (`open` bindable, `title`, `description`, `footer` snippet, focus trap, Escape), `EmptyState`, `Input`, tokens (`--t-h1: 30px`, `--t-body: 16px`, `--t-label: 13px`, `--s-1..8`, `--bg/--surface/--card/--ink/--line`, `--action`, motion tokens). |
 | Tests | Vitest (node). `vault.test.ts` (graph/backlinks/tabs), `markdown.test.ts` (imports `extractOutline` from vault). |
 
+## Revision 2 — after user feedback on PR #1 (2026-12-03)
+
+The user rejected the first implementation: *"daha profesyonel olmalı, çok standart hissettirdi, okuması temiz değil, daraltıcı"*. Root causes found in the PR #1 screenshots and code:
+
+1. **Raw Markdown by default** — `Yaz` mode (default) showed `#`, `> [!IMPORTANT]`, `- [x]`, `[[…]]` in a textarea (D1). Reading never felt like a document.
+2. **Cramped frame** — expanded app sidebar (≈248px) + 280px list + AppShell padding + 1320px cap + a bordered list header block, at 1280px leaving ≈ 680px for the canvas; title/list text truncated.
+3. **Standard form look** — bordered search input, native `<select>`, form-like meta inputs, `Yaz/Oku/Aa` segmented buttons.
+
+Revision 2 **keeps** the data layer delivered in PR #1 (D3 store, D4 autosave, D5 draft ownership, D6 delete/pin, D8, D9, `lib/notes/{noteText,noteList,draft,autosave}.ts` and their tests) and **replaces** the canvas/list presentation. D1 and D7 are superseded by D10–D14. Work continues on the same branch and PR #1.
+
+### D10. Editor: block-based live document (supersedes D1)
+
+Chosen over a WYSIWYG library (TipTap/ProseMirror/CodeMirror live-preview): no new dependency, **byte-exact Markdown fidelity** (custom syntax — callouts, `[[wiki]]`, tables — is never re-serialized), and reuse of the existing XSS-safe renderer. Trade-off: raw syntax is visible inside the one block being edited (dimmed), like Typora/Bear.
+
+- **`lib/notes/blocks.ts`** (pure, tested):
+  ```ts
+  type BlockKind = 'paragraph' | 'heading' | 'list' | 'quote' | 'callout' | 'code' | 'table' | 'blank';
+  interface MdBlock { id: string; kind: BlockKind; start: number; end: number; source: string; startLine: number }
+  splitBlocks(md: string): MdBlock[]          // same grammar as renderSafeMarkdown; contiguous coverage: blocks[i].end === blocks[i+1].start; join == md
+  replaceBlock(md, block, nextSource): string  // md.slice(0,start) + next + md.slice(end)
+  insertBlockAfter(md, block, source): { md, offset }
+  removeBlock(md, block): { md, previousEnd }
+  convertBlock(source, kind): string           // Metin/Başlık 1-3/Madde/Yapılacaklar/Alıntı/Kod bloğu
+  continueListLine(line): string | null        // '- [ ] ' / '- ' / '1. ' continuation, null for empty item (exit list)
+  ```
+  Separators (blank lines) are attached to the preceding block's `end` so that rendering never shows them and `join` is exact. Block ids are `${startLine}:${kind}` re-derived after each edit; the edited block is tracked by **source offset**, not id.
+- **Renderer:** add `renderMarkdownBlock(block, options & { lineOffset })` to `lib/utils/markdown.ts` that calls the existing block renderer on `block.source` and offsets `data-task-line` by `block.startLine` (so checklist toggles keep working on the whole document). `renderSafeMarkdown` stays for other callers. Escape-first invariant unchanged.
+- **`components/notes/LiveDocument.svelte`**: renders each block in a `<div class="doc-block" data-kind>` (`{@html}` of the safe renderer output only). Exactly one block may be in edit state → `BlockEditor.svelte`.
+- **`components/notes/BlockEditor.svelte`**: transparent-text auto-height `<textarea>` over a **syntax mirror** `<div aria-hidden>` that renders the same text with escaped spans (`.syn` muted) for line markers (`#`, `-`, `- [ ]`, `1.`, `>`, `> [!X]`, fences) and inline markers (`**`, `*`, `` ` ``, `[[`, `]]`, `|`). Mirror and textarea share font, size, padding, `white-space: pre-wrap`, so glyphs align; caret via `caret-color: var(--ink)`. Heading blocks use heading typography in the editor too (the `#` is dimmed, text stays big) so entering edit does not jump.
+- **Caret placement on click:** `document.caretPositionFromPoint` / `caretRangeFromPoint` → rendered text offset inside the block → `mapRenderedOffsetToSource(source, kind, offset)` (walks source skipping marker characters; pure + tested). Fallback: block end.
+- **Keyboard (BlockEditor):** per spec "Keyboard writing flow". `Escape` → commit and exit; blur → commit. Commit = `replaceBlock` into `draft.content` → `autosave.schedule`. Typing updates `draft.content` live (no extra commit step) so autosave and flush semantics from D4/D5 are unchanged.
+- **Block handle:** gutter button (`aria-label="Blok türü"`, visible on the edited block, muted) opens a `role="menu"` with `convertBlock` options.
+- **Empty note:** a single empty paragraph block in edit state with placeholder `Yazmaya başla…`.
+- **Source mode:** `⋯ → Markdown kaynağı` swaps `LiveDocument` for the PR #1 whole-document textarea (monospace, `--t-body`), not persisted. Replaces the `Yaz/Oku` toggle, `Aa` strip and `NoteFormatStrip.svelte` (delete it; keep `markdownEdit.ts` only for `Ctrl+B/I/E`).
+- **Offline:** blocks never enter edit; checkboxes disabled; source mode disabled.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Rendered
+  Rendered --> Editing: click/focus block (not on checkbox/link/copy)
+  Editing --> Editing: Enter / Arrow at edge / Backspace empty (move to adjacent block)
+  Editing --> Rendered: Escape / blur / click outside
+  Rendered --> Source: ⋯ Markdown kaynağı
+  Editing --> Source: ⋯ Markdown kaynağı (commit first)
+  Source --> Rendered: Belgeye dön
+```
+
+### D11. Shell & layout (supersedes D7 layout parts)
+
+- **AppShell** (`lib/components/AppShell.svelte`): for `shell--notes`, `.content` padding `0` and `.content__inner` `max-width: none; height: calc(100vh - var(--topbar-h))`. Add derived `railOnNotes = store.route === 'notes' && viewportWidth < 1440`; the sidebar renders collapsed when `store.sidebarCollapsed || railOnNotes` — **no write** to `sidebarCollapsed`/localStorage. Viewport width via a `matchMedia('(min-width: 1440px)')` listener in AppShell.
+- **NotesView grid:** `grid-template-columns: clamp(280px, 24vw, 340px) minmax(0, 1fr)`; focus mode → `minmax(0, 1fr)`. Each region scrolls independently; no outer border or radius.
+- Resulting canvas width at 1280px with rail (~72px): ≈ 1280 − 72 − 307 ≈ 900px → 720px doc column + ≥ 90px each side.
+
+```text
+┌rail┬──────── list (≈300) ────────┬──────────────── canvas ─────────────────────────┐
+│ ◧  │ Notlar 8            [+ Yeni] │ ◧  Altyapı › Sunucu        Kaydedildi  📌  ⋯     │
+│ ▤  │ ⌕ Notlarda ara               │                                                 │
+│ ✎  │ Tümü  Sabitler  Klasör▾ Etiket▾│        MyLand VPS Yedekleme Planı  (40/700)   │
+│ ₺  │ Sabitlenenler                │        #sunucu #altyapı · Son düzenleme 14:20   │
+│    │  MyLand VPS Yedekleme…  2 sa │                                                 │
+│    │  Günlük yedekleme mimar…     │        Günlük Yedekleme Mimarisi  (28/650)       │
+│    │  Altyapı/Sunucu              │        ▌Kritik kural                             │
+│    │ Bugün                        │        ▌Her yedekleme dosyası…                   │
+│    │  …                           │        ☑ PostgreSQL günlük pg_dump…             │
+└────┴──────────────────────────────┴─────────────────────────────────────────────────┘
+```
+
+### D12. Note list presentation
+
+- Header row: `Notlar` (`--t-h3`, 600) + count (muted, `tabular-nums`) + `Yeni not` (primary `Button`, compact label `Yeni not`, 44px).
+- Search: borderless field with magnifier icon, `--hover-bg` background on hover, ring on focus; `aria-label="Notlarda ara"`; `Ctrl/Cmd+F` while in Notes focuses it.
+- Filter chips: `Tümü`, `Sabitler` (toggle chips, `aria-pressed`), `Klasör`, `Etiket` (open `FilterPopover.svelte`: `role="listbox"` with type-ahead input, ArrowUp/Down/Enter/Escape; selected chip shows value + `×`). Delete native `<select>`.
+- Groups: new pure `groupNotes(notes, now)` in `noteList.ts` → `{ label, notes }[]` with labels from the spec; section labels `--t-label` muted sentence case, sticky within the list scroll (solid `--surface` background, no blur).
+- Row: padding `var(--s-3) var(--s-3)`, radius `--r-md`, no borders/dividers; title `15px`→ use `--t-body` (16px) 600 single-line ellipsis; preview `--t-small` muted 2-line clamp; meta line `--t-label` muted: relative date · folder leaf. Tag chips removed from rows. Active: `--active-bg`; hover: `--hover-bg`.
+
+### D13. Document typography & header
+
+- Document column: `max-width: 720px; margin-inline: auto; padding: var(--s-7) var(--s-6) var(--s-8)`.
+- Title: `font-size: 40px` (allowed: ≥ 13px; add token `--t-display: 40px` to `packages/ui/src/styles/tokens.css` and use it), `font-weight: 700`, `letter-spacing: -0.02em`, `line-height: 1.15`, borderless `<textarea rows=1>` auto-height (wraps instead of truncating).
+- Meta line under title: `#tag` items (`--t-small`, muted, hover shows `×`), `Etiket ekle` ghost input, `· Son düzenleme 3 Ara 14:20` (`tabular-nums`).
+- Body (`.doc`): `font-size: var(--t-lead)` (18px), `line-height: 1.75`, `color: var(--ink)`. Rhythm: block gap `0.9em`; h1 (`#`) 28px/650 margin-top 1.8em; h2 22px/650 1.6em; h3 19px/600 1.4em. Lists: custom markers (`--muted` 6px dot), indent 1.4em; checklist: custom 18px checkbox (`--r-sm`, `--line-strong` border, checked `--action` fill + check glyph), done items muted with no strikethrough noise. Quote: 3px `--line-strong` inline-start bar, muted ink. Callouts: 3px inline-start bar in status color + `--status-*-bg` soft fill, title `--t-small` 600. Code: `--surface` background, 1px `--line`, `--r-md`, `--font-mono` 15px, language + `Kopyala` shown on hover/focus. Tables: full width, hairline `--line` row rules, header `--t-small` 600 muted. Links/wiki-links: `--action` with underline offset 3px.
+- Header (D-header, 52px, sticky, solid `--bg`, bottom hairline only after scroll): list toggle, breadcrumb (`Klasör ekle` when none; clicking opens `FolderPopover.svelte` combobox with validation from `validateFolderPath`), flexible spacer, status text (`--t-label` muted, `aria-live="polite"`), pin, `⋯`. Icon buttons: ghost style (muted icon, `--hover-bg` on hover) via `Button variant="secondary" iconOnly` with a local `.ghost` class override (no new variant in `@myland/ui`).
+- Light/dark: all values from tokens; verify contrast of `--muted` on `--surface`/`--bg` (already ≥ 4.5:1 per tokens.css).
+
+### D14. Files
+
+- New: `lib/notes/blocks.ts`, `components/notes/{LiveDocument,BlockEditor,BlockMenu,FilterPopover,FolderPopover,DocumentHeader}.svelte`.
+- Rewritten: `NoteCanvas.svelte` (header + title + meta + LiveDocument/source), `NoteList.svelte`, `NoteMetaRow.svelte` (tags only), `NoteMoreMenu.svelte` (new items), `NotesView.svelte` (drop `mode`/`formatStrip` prefs, add `sourceMode`, `editingOffset`), `AppShell.svelte` (D11), `lib/utils/markdown.ts` (`renderMarkdownBlock`, `lineOffset`), `lib/notes/noteList.ts` (`groupNotes`), `packages/ui/src/styles/tokens.css` (`--t-display`, both themes unaffected by color).
+- Deleted: `NoteFormatStrip.svelte`; `localStorage['myland.notes.mode']` and `['myland.notes.formatStrip']` reads (ignore stale values).
+
 ## Goals / Non-Goals
 
 **Goals:** two-region calm layout; autosave with race-safe per-note queue; silent store write path; delete confirmation; offline read-only parity; ADR 0003 compliance; keep all integrations; delete the legacy vault UI and dead helpers.
@@ -26,7 +116,7 @@ MN-93 replaces the Obsidian-style 3-pane Knowledge Vault in `apps/desktop` with 
 
 ## Decisions
 
-### D1. Editor technique: auto-growing `<textarea>` + existing safe renderer (no new dependency)
+### D1. ~~Editor technique~~ (superseded by D10): auto-growing `<textarea>` + existing safe renderer (no new dependency)
 
 - `Yaz` mode = a borderless, auto-height `<textarea>` styled as the page body (same column, font, line-height as read mode so switching doesn't jump).
 - `Oku` mode = `renderSafeMarkdown()` output via `{@html}` in the same column, with delegated click handling.
@@ -164,7 +254,7 @@ sequenceDiagram
 - **Delete:** `⋯ → Sil` opens `Modal` (`title="Not silinsin mi?"`, description `"<title>" kalıcı olarak silinecek.`), footer: `Button secondary "Vazgeç"` (Modal already traps focus on its panel; do not auto-focus `Notu sil`) + `Button primary "Notu sil"`. On confirm: compute next id from the *visible* list (next, else previous, else null) → `autosave.discard(id)` → `await store.deleteNote(id, { quiet: true })` → `store.selectNote(nextId)`. On failure the modal closes and the store error banner shows (existing behavior).
 - **Not bilgileri:** `Modal` with `<dl>`: Oluşturulma, Son güncelleme (`formatDateTime`), Kelime, Karakter, Okuma süresi (`computeNoteStats`). No new network calls.
 
-### D7. Layout & visual system (ADR 0003)
+### D7. Layout & visual system (ADR 0003) — layout/typography superseded by D11–D13; token rules still apply
 
 - No outer bordered card (removes one box level). Grid: `grid-template-columns: minmax(260px, 300px) minmax(0, 1fr)`; focus mode → `minmax(0, 1fr)`. Height `calc(100vh - var(--topbar-h, 52px) - var(--s-5) * 2)`; each region scrolls independently.
 - List region: `background: var(--surface)`, `border-right: 1px solid var(--line)`, padding `var(--s-4)`. Rows: no borders; `min-height: 44px`; hover `var(--hover-bg)`; active `var(--active-bg)` + 2px `var(--action)` inline-start indicator; title `--t-body` 600 one-line ellipsis; preview `--t-small` `var(--muted)` 2-line clamp; date `--t-label` `tabular-nums`; tag chips `--t-label`.
@@ -200,6 +290,10 @@ sequenceDiagram
 - **Removing graph/backlinks/tabs** may surprise existing users → explicit PRD decision.
 - **`refreshLocalViews` selection fallback** to `notes[0]` (unsorted server order) → acceptable; `NotesView` uses its own sorted list for the initial selection when `selectedNoteId` is null.
 
+- **Rev 2 — mirror/caret misalignment** in `BlockEditor` if mirror and textarea styles drift → both share one CSS class; Playwright check types in a heading and a list block and compares caret screenshot.
+- **Rev 2 — block splitting differs from renderer grammar** → `splitBlocks` reuses the renderer's block detection rules; property test: `splitBlocks(md).map(b => b.source).join('') === md` for every demo note and fixtures; rendering each block equals the full-document render (modulo heading slug suffixes).
+- **Rev 2 — subjective taste** → screenshots at 1280/1440 in both themes go to the user before review; any reference product the user names (Bear/Craft/Notion) can tune D12–D13 values without architectural change.
+
 ## Migration Plan
 
 Frontend-only. No DB migration, no data migration: existing notes (`title`, `content_markdown`, `tags`, `folder`, `pinned`) render unchanged. Rollback = revert the PR.
@@ -217,6 +311,10 @@ Frontend-only. No DB migration, no data migration: existing notes (`title`, `con
 | AC-1, AC-4, AC-6–AC-11 UI | Local Playwright run against `pnpm dev:desktop` (web fallback, demo data) — screenshots attached to the issue (see tasks). Not committed as a dependency. |
 | AC-11 static audit | `grep` audit over `apps/desktop/src/{views/NotesView.svelte,components/notes}` for `#000`, `backdrop-filter`, `font-size: *([0-9]|1[0-2])px`, violet hex. |
 | AC-12 | `pnpm verify` locally. |
+| Rev 2 block model (D10) | `notesBlocks.test.ts`: exact round-trip join on all demo notes + fixtures (callouts, tables, fences with blank lines, CRLF); `replaceBlock` touches only its range; `insertBlockAfter`/`removeBlock`; `convertBlock` for all 8 kinds; `continueListLine` (`- `, `- [ ] `, `- [x] `→`- [ ] `, `1. `→`2. `, empty → null); `mapRenderedOffsetToSource`. |
+| Rev 2 renderer | `markdown.test.ts`: `renderMarkdownBlock` offsets `data-task-line` by `startLine`; XSS still escaped per block. |
+| Rev 2 grouping | `notesList.test.ts`: `groupNotes` labels/order with fixed `now`, pinned only in `Sabitlenenler`. |
+
 
 ### Local execution (homelab)
 

@@ -2,28 +2,38 @@
 
 ### Requirement: Two-region notes layout
 
-The Notes screen SHALL consist of at most two regions: a collapsible note list and a note canvas. It SHALL NOT render an open-note tab bar, a persistent right-side inspector, a knowledge graph, a split editor/preview view, or a persistent multi-button Markdown toolbar.
+The Notes screen SHALL consist of at most two regions: a collapsible note list and a note canvas, filling the full width and height of the shell content area below the top bar (no surrounding card, page padding or 1320px content cap). It SHALL NOT render an open-note tab bar, an inspector, a knowledge graph, a split view or a persistent formatting toolbar.
 
 #### Scenario: Default layout on a laptop viewport
 
 - **WHEN** the user opens Notes (`G N`) at 1280×720 or 1440×900 with at least one note
-- **THEN** only the note list and the note canvas are visible
-- **AND** no tab bar, inspector, graph, split view or persistent formatting toolbar is rendered
-- **AND** the canvas occupies the majority of the available content width and the text column is centered with a maximum width of about 70ch
+- **THEN** only the note list and the note canvas are visible, edge to edge below the top bar
+- **AND** the document column is centered with a maximum width of 720px and at least 48px free space on each side at 1280px
 
 #### Scenario: No horizontal overflow
 
 - **WHEN** a note contains a very long title, very long code lines or very long tags
 - **THEN** the page does not scroll horizontally; long titles are truncated with an ellipsis in the list and code blocks scroll inside their own block
 
+### Requirement: Compact app navigation on Notes
+
+While the Notes route is active at viewport widths below 1440px, the main app sidebar SHALL render as its collapsed icon rail without changing the user's stored sidebar preference; leaving Notes SHALL restore the stored state.
+
+#### Scenario: Rail on laptop widths
+
+- **WHEN** the stored sidebar preference is expanded and the user opens Notes at 1280px
+- **THEN** the app sidebar shows the icon rail
+- **WHEN** the user navigates to the dashboard
+- **THEN** the sidebar is expanded again and the stored preference is unchanged
+
 ### Requirement: Note list content and ordering
 
-The note list SHALL show every non-deleted note as a row containing the title (or `Başlıksız not` when empty), a 1–2 line plain-text preview with Markdown syntax removed, a relative date rendered with `tabular-nums`, a pin marker when pinned, and at most two tag chips. Pinned notes SHALL be listed first; within each group notes SHALL be ordered by `updated_at` descending.
+The note list SHALL show every non-deleted note as a borderless row with the title (or `Başlıksız not`), a 2-line plain-text preview with Markdown syntax removed, and a muted meta line with the relative date (`tabular-nums`) and folder name. Rows SHALL be grouped under sentence-case section labels in this order: `Sabitlenenler`, `Bugün`, `Dün`, `Son 7 gün`, `Bu ay`, `Daha eski`, omitting empty groups; within a group notes SHALL be ordered by `updated_at` descending.
 
-#### Scenario: Sorting
+#### Scenario: Grouping and sorting
 
-- **WHEN** the vault contains pinned and unpinned notes with different `updated_at`
-- **THEN** all pinned notes appear before unpinned notes, each group ordered newest-first
+- **WHEN** the vault contains pinned notes and unpinned notes updated today, yesterday and 40 days ago
+- **THEN** the list shows `Sabitlenenler`, `Bugün`, `Dün`, `Daha eski` in that order, each newest-first, and pinned notes appear only under `Sabitlenenler`
 
 #### Scenario: Clean preview
 
@@ -37,7 +47,7 @@ The note list SHALL show every non-deleted note as a row containing the title (o
 
 ### Requirement: Search and filtering
 
-The list SHALL provide one search field that filters by title, content, folder and tags, case-insensitively using Turkish locale rules, updating on every input. It SHALL provide an `Tümü` / `Sabitler` scope switch and one optional filter selector listing existing folders and tags. When the filters match nothing, the list SHALL show `Eşleşen not bulunamadı` with a control that clears all filters.
+The list SHALL provide one search field (magnifier icon, no visible border until hover or focus) that filters by title, content, folder and tags, case-insensitively using Turkish locale rules, on every input. It SHALL provide filter chips `Tümü`, `Sabitler`, `Klasör` and `Etiket`; `Klasör` and `Etiket` SHALL open a custom popover listbox (not a native select) with keyboard support. When nothing matches, the list SHALL show `Eşleşen not bulunamadı` with a `Filtreleri temizle` action.
 
 #### Scenario: Turkish case-insensitive search
 
@@ -51,63 +61,116 @@ The list SHALL provide one search field that filters by title, content, folder a
 
 #### Scenario: Folder or tag filter
 
-- **WHEN** the user selects folder `Altyapı`
-- **THEN** notes in `Altyapı` and its sub-folders (e.g. `Altyapı/Sunucu`) are listed and others are hidden
-- **WHEN** the user selects tag `vps`
-- **THEN** only notes with the tag `vps` are listed
+- **WHEN** the user picks `Altyapı` from the `Klasör` popover
+- **THEN** notes in `Altyapı` and its sub-folders are listed, others are hidden, and the chip reads `Altyapı` with a clear control
+- **WHEN** the user picks `vps` from the `Etiket` popover
+- **THEN** only notes tagged `vps` are listed
 
 #### Scenario: No match
 
 - **WHEN** no note matches the active search and filters
-- **THEN** the list shows `Eşleşen not bulunamadı` and a `Filtreleri temizle` action that resets search, scope and filter
+- **THEN** the list shows `Eşleşen not bulunamadı` and a `Filtreleri temizle` action that resets search and filters
 
 ### Requirement: One-click note creation
 
-While online, the list SHALL offer a primary `Yeni not` action that creates a note immediately, selects it, places it at the top of its group and focuses the canvas title field with an empty value and placeholder `Başlıksız not`. Pressing `Enter` in the title field SHALL move focus to the body editor without inserting a newline.
+While online, the list header SHALL offer a `Yeni not` action that creates a note immediately, selects it and focuses the empty document title (placeholder `Başlıksız not`). Pressing `Enter` in the title SHALL start editing the first body block without inserting a newline in the title.
 
 #### Scenario: Create and start typing
 
 - **WHEN** the user clicks `Yeni not` while online
-- **THEN** a note is created via the existing notes API, it becomes the active note, and the title field is focused and empty
+- **THEN** a note is created via the existing notes API, becomes active, and the title is focused and empty
 - **WHEN** the user types a title and presses `Enter`
-- **THEN** focus moves to the body editor at its start
+- **THEN** an empty body block is in edit state with the placeholder `Yazmaya başla…`
 
 ### Requirement: Editorial note canvas
 
-The canvas SHALL render, top to bottom: a single quiet action strip, a borderless page title using the `--t-h1` scale, one inline meta row (folder, tags, last updated date) and the body in one centered column about 65–72ch wide with line height 1.65–1.75 and body text of at least 16px. A separate properties form SHALL NOT be shown.
+The canvas SHALL render a thin document header, a borderless 40px bold title, a muted meta line (`#etiket` items, `Etiket ekle`, `Son düzenleme <tarih>`) and the body. Body text SHALL be 18px with line height 1.75 in a column of at most 720px. No properties form SHALL be shown.
 
 #### Scenario: Canvas structure
 
 - **WHEN** a note is active
-- **THEN** exactly one action strip is rendered above the title and no properties form panel is visible
+- **THEN** one document header, the title, the meta line and the rendered body are shown and no form panel or form-styled input box is visible
 
-### Requirement: Single action strip
+#### Scenario: Document typography
 
-The canvas action strip SHALL contain only: the list toggle (focus mode), the save status text, a `Yaz` / `Oku` toggle, a pin toggle, an `Aa` formatting toggle (write mode only) and a `⋯` menu with `Klasör`, `Etiketler`, `Not bilgileri` and `Sil`.
+- **WHEN** a note with headings, lists, a quote, a callout, a code block, a table and a checklist is shown
+- **THEN** each uses a dedicated document style (custom list and checkbox markers, hairline table rules, `--surface` code background) with vertical spacing between blocks of at least 0.75em
 
-#### Scenario: Strip contents
+### Requirement: Quiet document header
 
-- **WHEN** a note is active in write mode while online
-- **THEN** the strip shows exactly the list toggle, status, `Yaz` / `Oku`, pin, `Aa` and `⋯`
-- **AND** opening `⋯` shows `Klasör`, `Etiketler`, `Not bilgileri` and `Sil`
+The document header SHALL contain only: the list toggle (focus mode) or `Notlar` back action on narrow screens, a folder breadcrumb (e.g. `Altyapı › Sunucu`, or `Klasör ekle` when none), the save status, a pin toggle and a `⋯` menu with `Klasörü değiştir`, `Etiketler`, `Markdown kaynağı`, `Not bilgileri` and `Sil`. Its icon actions SHALL be visually quiet (muted until hover or focus) while keeping 44px targets.
 
-#### Scenario: Formatting on demand
+#### Scenario: Header contents
 
-- **WHEN** the user is in write mode and has not enabled `Aa`
-- **THEN** no formatting buttons are visible
-- **WHEN** the user enables `Aa`
-- **THEN** a slim strip with `Başlık`, `Kalın`, `İtalik`, `Liste`, `Yapılacak`, `Kod` appears and each action edits the selection in the body editor
-- **AND** `Ctrl/Cmd+B` and `Ctrl/Cmd+I` apply bold and italic in the body editor regardless of the strip state
+- **WHEN** a note is active while online
+- **THEN** the header shows exactly the list toggle, breadcrumb, status, pin and `⋯`
+- **AND** opening `⋯` shows `Klasörü değiştir`, `Etiketler`, `Markdown kaynağı`, `Not bilgileri` and `Sil`
 
-#### Scenario: Write / read mode
+### Requirement: Live document editing
 
-- **WHEN** the user switches to `Oku`
-- **THEN** the body is rendered with the safe Markdown renderer in the same centered column
-- **AND** the chosen mode is remembered across note switches and app restarts; a newly created note always opens in `Yaz`
+The body SHALL open as a rendered document, never as a raw Markdown text box. Clicking or focusing a rendered block SHALL turn only that block into an editor showing its Markdown source with syntax markers dimmed and the caret at the clicked position (or the block end). Leaving the block SHALL render it again. Clicking checkboxes, links or copy buttons SHALL NOT enter edit state.
+
+#### Scenario: Open a note
+
+- **WHEN** the user opens a note containing headings, a checklist and a callout
+- **THEN** all blocks are rendered and no `#`, `- [ ]` or `> [!` characters are visible
+
+#### Scenario: Edit one block
+
+- **WHEN** the user clicks inside a paragraph
+- **THEN** only that paragraph shows its Markdown source with the caret at the clicked word, and the other blocks stay rendered
+- **WHEN** the user presses `Escape`
+- **THEN** the paragraph renders again and the change is scheduled for autosave
+
+#### Scenario: Source fidelity
+
+- **WHEN** the user edits one block and leaves it
+- **THEN** the saved Markdown differs from the original only inside that block
+
+### Requirement: Keyboard writing flow
+
+While a block is edited, `Enter` SHALL split or continue the writing flow (new paragraph after paragraphs and headings, same marker in lists, ending a list on an empty item), `Shift+Enter` SHALL insert a line break, `Backspace` in an empty block SHALL remove it, `ArrowUp`/`ArrowDown` at the block edges SHALL move to the adjacent block, and `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+E` SHALL toggle bold, italic and inline code.
+
+#### Scenario: Continue a checklist
+
+- **WHEN** the user is at the end of `- [ ] Süt al` and presses `Enter`
+- **THEN** a new line `- [ ] ` is inserted with the caret after it
+- **WHEN** the user presses `Enter` again on the empty item
+- **THEN** the empty item is removed and a new paragraph block is edited
+
+#### Scenario: Navigate between blocks
+
+- **WHEN** the caret is on the last line of a block and the user presses `ArrowDown`
+- **THEN** the next block enters edit state with the caret on its first line
+
+#### Scenario: Remove an empty block
+
+- **WHEN** the edited block is empty and the user presses `Backspace`
+- **THEN** the block is removed and the previous block is edited with the caret at its end
+
+### Requirement: Block type menu
+
+The edited block SHALL show a quiet handle in the left gutter that opens a menu to convert the block to `Metin`, `Başlık 1`, `Başlık 2`, `Başlık 3`, `Madde listesi`, `Yapılacaklar`, `Alıntı` or `Kod bloğu`, preserving the block's text.
+
+#### Scenario: Convert to checklist
+
+- **WHEN** the user converts a two-line paragraph `Süt al\nEkmek al` to `Yapılacaklar`
+- **THEN** the block source becomes `- [ ] Süt al\n- [ ] Ekmek al`
+
+### Requirement: Markdown source mode
+
+The `⋯` menu SHALL offer `Markdown kaynağı`, which replaces the document body with a single full-height plain-text editor of the whole Markdown using a monospace font; selecting it again (or `Belgeye dön`) SHALL return to the live document. The choice SHALL NOT persist across notes.
+
+#### Scenario: Toggle source mode
+
+- **WHEN** the user selects `Markdown kaynağı`
+- **THEN** the whole note source is editable in one text area and changes are autosaved
+- **WHEN** the user selects `Belgeye dön`
+- **THEN** the rendered live document is shown again
 
 ### Requirement: Inline folder and tag editing
 
-Folder and tags SHALL be editable from the inline meta row (and from the matching `⋯` menu items, which focus those controls). Folder input SHALL suggest existing folders, SHALL reject paths containing `..`, `\`, `//`, a leading or trailing `/`, or more than 120 characters with a Turkish inline error, and clearing it SHALL send `clear_folder: true`. Tags SHALL be trimmed, de-duplicated, 1–40 characters each and at most 20 per note.
+The folder SHALL be edited from the header breadcrumb (or `⋯ → Klasörü değiştir`) in a popover combobox of existing folders that also accepts a new path; tags SHALL be edited inline in the meta line or via `⋯ → Etiketler`. Invalid folder paths SHALL be rejected with a Turkish inline error, clearing the folder SHALL send `clear_folder: true`, and tags SHALL be trimmed, unique, 1–40 characters and at most 20 per note.
 
 #### Scenario: Invalid folder path
 
@@ -168,14 +231,14 @@ The canvas SHALL show a polite live save status for the active note: `Kaydediliy
 - **THEN** the status reads `Kaydediliyor…` until the save succeeds and then `Kaydedildi`
 - **AND** the status element is announced politely to assistive technology
 
-### Requirement: Interactive read mode
+### Requirement: Interactive rendered blocks
 
-In read mode the body SHALL be rendered XSS-safely (raw HTML escaped, no script execution). Checklist items SHALL toggle on click while online and be saved immediately; offline they SHALL be disabled. Code blocks SHALL have a working `Kopyala` action. `[[Başlık]]` / `[[Başlık|Takma ad]]` links to existing notes SHALL open that note; links to missing notes SHALL render as non-interactive muted text.
+Rendered blocks SHALL be rendered XSS-safely (raw HTML escaped, no script execution). Checklist items SHALL toggle on click while online and be saved immediately; offline they SHALL be disabled. Code blocks SHALL have a working `Kopyala` action. `[[Başlık]]` / `[[Başlık|Takma ad]]` links to existing notes SHALL open that note; links to missing notes SHALL render as non-interactive muted text.
 
 #### Scenario: XSS payload
 
 - **WHEN** a note contains `<script>alert(1)</script>` and `<img src=x onerror=alert(1)>`
-- **THEN** read mode shows them as escaped text and no script or image element is created
+- **THEN** the rendered document shows them as escaped text and no script or image element is created
 
 #### Scenario: Checklist toggle
 
@@ -219,12 +282,12 @@ Deleting a note SHALL only happen after explicit confirmation in a modal dialog 
 
 ### Requirement: Offline read-only behavior
 
-When the app is in `OfflineReadOnly` mode the Notes screen SHALL list, search, filter and read all cached notes, and SHALL disable note creation, title/body/folder/tag editing, pinning, checklist toggling, formatting and deletion. The canvas SHALL open in read mode and the save status SHALL read `Salt okunur`. No write request SHALL be attempted while offline.
+When the app is in `OfflineReadOnly` mode the Notes screen SHALL list, search, filter and read all cached notes, and SHALL disable note creation, title/body/folder/tag editing, pinning, checklist toggling, block editing, formatting, source mode and deletion. Blocks SHALL stay rendered and never enter edit state, and the save status SHALL read `Salt okunur`. No write request SHALL be attempted while offline.
 
 #### Scenario: Offline browsing
 
 - **WHEN** the app is offline read-only and the user opens Notes
-- **THEN** all cached notes are listed and searchable, the active note is shown in read mode, `Yeni not`, pin, `Sil` and checklist inputs are disabled, and the status reads `Salt okunur`
+- **THEN** all cached notes are listed and searchable, the active note is shown as a rendered document with no block entering edit state, `Yeni not`, pin, `Sil` and checklist inputs are disabled, and the status reads `Salt okunur`
 
 #### Scenario: Going offline with unsaved changes
 
@@ -280,3 +343,4 @@ Every input on the Notes screen SHALL have a visible label or `aria-label`. All 
 
 - **WHEN** the user navigates with `Tab`, `Enter`, arrows and `Escape` only
 - **THEN** they can search, open a note, edit title and body, open `⋯`, delete with confirmation and toggle focus mode, with a visible focus ring at every step
+

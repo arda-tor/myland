@@ -64,3 +64,33 @@ Delivery: one PR, logical commits in the order of the sections below. Read `desi
   - Ctrl+K note hit opens note; dashboard quick note appears in list (AC-10);
   - keyboard-only pass with visible focus rings (AC-11).
 - [x] 5.7 Attach screenshots to the MN-93 issue via `multica issue comment add --attachment`, then move the issue to `auto_review` with the PR link.
+
+## 6. Revision 2 — professional live document (after user feedback on PR #1)
+
+Continue on the same branch `mn-93-notes-calm-editorial` and the same PR #1 (base `main`). Read `design.md` → "Revision 2" (D10–D14) first. Keep the data layer from sections 1–2 and 4 (store, autosave, draft ownership, delete/pin, offline) unchanged unless a task below says otherwise. Suggested commits: 6.1–6.3 → 6.4–6.7 → 6.8–6.11 → 6.12.
+
+### Block model & renderer
+
+- [ ] 6.1 Add `lib/notes/blocks.ts` (`splitBlocks`, `replaceBlock`, `insertBlockAfter`, `removeBlock`, `convertBlock`, `continueListLine`, `mapRenderedOffsetToSource`) per D10, using the same block grammar as `renderSafeMarkdown`. Done when `notesBlocks.test.ts` passes incl. exact round-trip on every demo note.
+- [ ] 6.2 Add `renderMarkdownBlock(block, { existingTitles, readOnly, lineOffset })` to `lib/utils/markdown.ts`; `data-task-line` = absolute document line. Extend `markdown.test.ts`.
+- [ ] 6.3 Add `groupNotes(notes, now)` to `lib/notes/noteList.ts` (`Sabitlenenler`, `Bugün`, `Dün`, `Son 7 gün`, `Bu ay`, `Daha eski`); tests with fixed `now`.
+
+### Shell & list
+
+- [ ] 6.4 `AppShell.svelte`: full-bleed content on `shell--notes` (no padding/max-width, full height) and route-scoped rail below 1440px via `matchMedia`, without writing `sidebarCollapsed` (D11). Verify dashboard/other routes are pixel-identical to `main` at 1280 and 1440.
+- [ ] 6.5 Add `--t-display: 40px` to `packages/ui/src/styles/tokens.css` (dark + light share it); `pnpm --filter @myland/ui test` passes.
+- [ ] 6.6 Rewrite `NoteList.svelte` per D12: header row, borderless search (`Ctrl/Cmd+F` focus), chips `Tümü`/`Sabitler`/`Klasör`/`Etiket`, grouped sticky section labels, borderless rows (title, 2-line preview, date · folder), no tag chips, no native `<select>`.
+- [ ] 6.7 Add `FilterPopover.svelte` (listbox with type-ahead, ArrowUp/Down/Enter/Escape, click-outside, focus return).
+
+### Live document
+
+- [ ] 6.8 Add `DocumentHeader.svelte` (list toggle/back, breadcrumb + `FolderPopover.svelte` combobox with `validateFolderPath` errors and `clear_folder`, status `aria-live`, pin, `NoteMoreMenu` with `Klasörü değiştir`, `Etiketler`, `Markdown kaynağı`, `Not bilgileri`, `Sil`) per D13. Ghost icon buttons, 44px targets.
+- [ ] 6.9 Add `LiveDocument.svelte` + `BlockEditor.svelte` + `BlockMenu.svelte` per D10: rendered blocks, single editing block with syntax-dimming mirror, caret-at-click, keyboard flow (Enter/Shift+Enter/Backspace/Arrow edges/Escape, Ctrl/Cmd+B/I/E), block type menu, checkbox/link/copy clicks don't enter edit, empty-note placeholder `Yazmaya başla…`, offline never edits.
+- [ ] 6.10 Rewrite `NoteCanvas.svelte`: header + 40px wrapping title textarea (Enter → first block edit) + `NoteMetaRow` (tags only, `#etiket` items, `Etiket ekle`, `Son düzenleme`) + `LiveDocument` or source-mode textarea; document typography from D13 (`.doc` styles for headings, lists, checklist, quote, callout, code, table, links) in both themes.
+- [ ] 6.11 Update `NotesView.svelte`: remove `mode`/`formatStrip` state and their localStorage keys, add `sourceMode` (reset on note switch), new note → title focus, grid per D11; delete `NoteFormatStrip.svelte`. All autosave/flush/delete/offline/integration behavior from section 4 must still pass.
+
+### Verification
+
+- [ ] 6.12 Re-run 5.1–5.5 (OpenSpec strict, check, tests, `pnpm verify`, ADR 0003 audit incl. new files).
+- [ ] 6.13 Playwright (ad-hoc), dark + light at 1280×720, 1440×900, 800×900, 375×667: opening a note shows **no raw Markdown**; click a paragraph → caret at clicked word, only that block shows dimmed source; Enter continues a checklist; ArrowDown moves blocks; Escape renders; checkbox click toggles without entering edit; block menu converts to `Yapılacaklar`; `Markdown kaynağı` round-trip; folder popover + invalid path error; filter popovers by keyboard; app sidebar is a rail on Notes at 1280 and expanded again on dashboard; doc column ≤ 720px with ≥ 48px side space at 1280; fast note switch keeps both notes intact; offline: nothing editable.
+- [ ] 6.14 Post the screenshots on MN-93 with a short before/after note, push to PR #1, and move the issue to `auto_review`.
