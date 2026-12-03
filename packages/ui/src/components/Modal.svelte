@@ -40,6 +40,23 @@
     if (event.key === 'Escape') {
       event.preventDefault();
       closeModal();
+      return;
+    }
+    if (event.key !== 'Tab' || !panelEl) return;
+
+    const focusable = Array.from(panelEl.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]'
+    )).filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') && element.getClientRects().length);
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    const current = document.activeElement;
+    if (!first || !last) {
+      event.preventDefault();
+      panelEl.focus();
+    } else if (current === panelEl || !panelEl.contains(current) ||
+        (event.shiftKey ? current === first : current === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
     }
   }
 

@@ -97,6 +97,10 @@
   --t-h3: 20px;
   --t-h2: 24px;
   --t-h1: 30px;
+  --t-display: 40px;
+  --t-doc-h2: 22px;
+  --t-doc-h3: 19px;
+  --t-code: 15px;
   --t-stat: 28px;
 
   --lh-tight: 1.22;

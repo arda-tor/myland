@@ -1,377 +1,328 @@
 <script lang="ts">
-  import { Button } from '@myland/ui';
-  import KnowledgeGraph from '../components/notes/KnowledgeGraph.svelte';
-  import VaultEditor from '../components/notes/VaultEditor.svelte';
-  import VaultExplorer from '../components/notes/VaultExplorer.svelte';
-  import VaultInspector from '../components/notes/VaultInspector.svelte';
-  import type { Note } from '../lib/api/index.js';
+  import { Button, EmptyState, Modal } from '@myland/ui';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
+  import NoteCanvas from '../components/notes/NoteCanvas.svelte';
+  import NoteList from '../components/notes/NoteList.svelte';
+  import type { Note } from '../lib/api/client.js';
+  import { createNoteAutosave, type SaveStatus } from '../lib/notes/autosave.js';
+  import { buildNotePatch, draftFromNote, type NoteDraft } from '../lib/notes/draft.js';
+  import { collectFolders, collectTags, filterNotes, sortNotes, type NoteListFilter, type NoteScope } from '../lib/notes/noteList.js';
+  import { computeNoteStats, resolveNoteByTitle, toggleMarkdownChecklistLine, UNTITLED_NOTE_TITLE } from '../lib/notes/noteText.js';
   import type { MyLandAppStore } from '../lib/state/appStore.svelte.js';
-  import {
-    buildFolderTree,
-    computeBacklinks,
-    computeOutgoingLinks,
-    normalizeFolderPath,
-    resolveNoteByTitle,
-  } from '../lib/utils/vault.js';
+  import { formatDateTime } from '../lib/utils/dates.js';
 
-  interface Props {
-    store: MyLandAppStore;
+  let { store }: { store: MyLandAppStore } = $props();
+
+  type DraftFields = Omit<NoteDraft, 'noteId'>;
+
+  function readPreference(key: string) {
+    try { return typeof window === 'undefined' ? null : localStorage.getItem(`myland.notes.${key}`); }
+    catch { return null; }
   }
 
-  let { store }: Props = $props();
+  function writePreference(key: string, value: string) {
+    try { if (typeof window !== 'undefined') localStorage.setItem(`myland.notes.${key}`, value); }
+    catch { /* Storage can be disabled. */ }
+  }
 
-  let explorerOpen = $state(true);
-  // Default inspector collapsed below 1360px so 1280x720 laptops keep generous editor space
-  let inspectorOpen = $state(typeof window !== 'undefined' ? window.innerWidth >= 1360 : true);
-  let graphMode = $state(false);
-  let extraFolders = $state<string[]>([]);
-  let scrollToSlug = $state<string | null>(null);
+  let listHidden = $state(readPreference('listHidden') === 'true');
+  let sourceMode = $state(false);
+  let narrow = $state(false);
+  let mobilePane = $state<'list' | 'canvas'>('list');
+  let query = $state('');
+  let scope = $state<NoteScope>('all');
+  let filter = $state<NoteListFilter>(null);
+  let creating = $state(false);
+  let deleting = $state(false);
+  let pinning = $state(false);
+  let deleteOpen = $state(false);
+  let deleteTarget = $state<Note | null>(null);
+  let infoOpen = $state(false);
+  let canvas = $state<NoteCanvas>();
+  let list = $state<NoteList>();
+  let workspace: HTMLElement;
+  let previousId: string | undefined;
+  let destroyed = false;
+  const edits = new SvelteMap<string, Partial<DraftFields>>();
+  const statuses = new SvelteMap<string, { status: SaveStatus; message?: string }>();
+  const pinErrors = new SvelteMap<string, string>();
 
-  let loadedNoteId = $state<string | null>(null);
-  let draftTitle = $state('');
-  let draftContent = $state('');
-  let draftFolder = $state('');
-  let draftTags = $state<string[]>([]);
+  const sorted = $derived(sortNotes(store.notes));
+  const visible = $derived(filterNotes(sorted, { query, scope, filter }));
+  const folders = $derived(collectFolders(sorted));
+  const tags = $derived(collectTags(sorted));
+  const active = $derived(sorted.find((note) => note.id === store.selectedNoteId) ?? null);
+  const draft = $derived(active ? { ...draftFromNote(active), ...edits.get(active.id) } : null);
+  const existingTitles = $derived(new Set(store.notes.map((note) => note.title.trim().toLocaleLowerCase('tr-TR'))));
+  const stats = $derived(computeNoteStats(draft?.content ?? ''));
+  const saveState = $derived.by(() => {
+    if (!active) return { status: 'idle' as const };
+    const state = statuses.get(active.id);
+    if (state && state.status !== 'saved') return state;
+    const message = pinErrors.get(active.id);
+    return message ? { status: 'error' as const, message } : { status: 'idle' as const };
+  });
 
-  const activeNote = $derived(
-    store.notes.find((n) => n.id === store.selectedNoteId) ?? store.notes[0] ?? null
-  );
+  const autosave = createNoteAutosave({
+    save: (id, patch) => store.saveNoteQuietly(id, patch),
+    onStatus(id, status, message) {
+      if (destroyed) return;
+      statuses.set(id, { status, message });
+      if (status === 'saved') {
+        // Keep local-only values that validation kept out of the saved patch.
+        const fields = edits.get(id);
+        const remaining: Partial<DraftFields> = {};
+        const saved = store.notes.find((note) => note.id === id);
+        if (fields?.title !== undefined && fields.title !== saved?.title) remaining.title = fields.title;
+        if (fields?.folder !== undefined && fields.folder !== (saved?.folder ?? '')) remaining.folder = fields.folder;
+        if (Object.keys(remaining).length) edits.set(id, remaining);
+        else edits.delete(id);
+      }
+    },
+  });
 
-  // Sync active draft whenever activeNote changes
+  onMount(() => {
+    const media = matchMedia('(max-width: 900px)');
+    const measure = () => (narrow = media.matches);
+    measure();
+    media.addEventListener('change', measure);
+    return () => media.removeEventListener('change', measure);
+  });
+
   $effect(() => {
-    if (activeNote) {
-      if (!store.openNoteIds.includes(activeNote.id)) {
-        store.openNoteTab(activeNote.id);
+    if (store.isOfflineReadOnly) sourceMode = false;
+  });
+
+  $effect(() => {
+    const id = active?.id;
+    const first = sorted[0]?.id;
+    const requested = store.noteRevealRequest;
+    // Changes to filtering or a save response must not trigger navigation.
+    untrack(() => {
+      if (requested && requested === id) {
+        revealNote(requested);
+      } else if (id && id !== previousId && !visible.some((note) => note.id === id)) {
+        clearFilters();
       }
-      if (activeNote.id !== loadedNoteId) {
-        loadedNoteId = activeNote.id;
-        draftTitle = activeNote.title;
-        draftContent = activeNote.content_markdown;
-        draftFolder = activeNote.folder ?? '';
-        draftTags = [...activeNote.tags];
-        scrollToSlug = null;
+      if (!id && first && !deleting) store.selectNote(first);
+      if (id !== previousId) {
+        sourceMode = false;
+        if (previousId) void autosave.flush(previousId);
+        previousId = id;
       }
-    } else if (loadedNoteId !== null) {
-      loadedNoteId = null;
-      draftTitle = '';
-      draftContent = '';
-      draftFolder = '';
-      draftTags = [];
-    }
-  });
-
-  const openTabNotes = $derived(
-    store.openNoteIds
-      .map((id) => store.notes.find((n) => n.id === id))
-      .filter((n): n is Note => n !== undefined)
-  );
-
-  const isDirty = $derived.by(() => {
-    if (!activeNote) return false;
-    const normalizedDraftFolder = normalizeFolderPath(draftFolder) ?? '';
-    const normalizedNoteFolder = activeNote.folder ?? '';
-    return (
-      draftTitle.trim() !== activeNote.title ||
-      draftContent !== activeNote.content_markdown ||
-      normalizedDraftFolder !== normalizedNoteFolder ||
-      draftTags.join('\u0000') !== activeNote.tags.join('\u0000')
-    );
-  });
-
-  const folderTree = $derived(buildFolderTree(store.notes, extraFolders));
-
-  const allTags = $derived.by(() => {
-    const set = new Set<string>();
-    for (const note of store.notes) {
-      for (const tag of note.tags) set.add(tag);
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
-  });
-
-  const backlinks = $derived(computeBacklinks(store.notes, activeNote));
-  const outgoing = $derived.by(() => {
-    if (!activeNote) return [];
-    return computeOutgoingLinks(store.notes, {
-      ...activeNote,
-      content_markdown: draftContent,
     });
   });
 
-  function selectNote(noteId: string): void {
-    store.openNoteTab(noteId);
-    graphMode = false;
+  function clearFilters() {
+    query = '';
+    scope = 'all';
+    filter = null;
   }
 
-  function closeTab(noteId: string): void {
-    store.closeNoteTab(noteId);
+  function revealNote(id: string, focus = false) {
+    if (!visible.some((note) => note.id === id)) clearFilters();
+    store.selectNote(id);
+    mobilePane = 'canvas';
+    if (focus && narrow) void tick().then(() => canvas?.focusListToggle());
   }
 
-  async function createNoteInFolder(folder: string | null, customTitle?: string): Promise<void> {
-    const title = customTitle?.trim() || 'Yeni not';
-    const created = await store.createNote({
-      title,
-      folder: folder ?? null,
-      content_markdown: `# ${title}\n\nNot içeriğini buraya yazın.`,
+  function toggleList() {
+    if (narrow) {
+      mobilePane = 'list';
+      void tick().then(() => {
+        const selected = workspace.querySelector<HTMLElement>('.note-row[aria-current]');
+        (selected ?? workspace.querySelector<HTMLElement>('input[type="search"]'))?.focus();
+      });
+    } else {
+      listHidden = !listHidden;
+      writePreference('listHidden', String(listHidden));
+    }
+  }
+
+  async function createNote() {
+    if (store.isOfflineReadOnly || creating) return;
+    creating = true;
+    const folder = filter?.kind === 'folder' ? filter.value : null;
+    const note = await store.createNote({
+      title: UNTITLED_NOTE_TITLE,
+      content_markdown: '',
       tags: [],
+      folder,
       pinned: false,
+    }, { quiet: true });
+    creating = false;
+    if (!note || destroyed) return;
+    query = '';
+    scope = 'all';
+    if (filter?.kind === 'tag') filter = null;
+    edits.set(note.id, { title: '' });
+    sourceMode = false;
+    revealNote(note.id);
+    await tick();
+    canvas?.focusTitle();
+  }
+
+  function edit(patch: Partial<DraftFields>) {
+    if (!active || store.isOfflineReadOnly || deleting) return;
+    const id = active.id;
+    edits.set(id, { ...edits.get(id), ...patch });
+    // Compute against the acknowledged server copy when the request starts. A newer
+    // edit may set a field back to its original value while a save is in flight.
+    autosave.schedule(id, () => {
+      const current = store.notes.find((note) => note.id === id);
+      return current ? buildNotePatch({ ...draftFromNote(current), ...edits.get(id) }, current) : null;
     });
-    if (created) {
-      loadedNoteId = created.id;
-      draftTitle = created.title;
-      draftContent = created.content_markdown;
-      draftFolder = created.folder ?? '';
-      draftTags = [...created.tags];
-      selectNote(created.id);
+  }
+
+  function toggleTask(line: number) {
+    if (!draft || store.isOfflineReadOnly || deleting) return;
+    edit({ content: toggleMarkdownChecklistLine(draft.content, line) });
+    void autosave.flush(draft.noteId);
+  }
+
+  function followWikiLink(title: string) {
+    const note = resolveNoteByTitle(store.notes, title);
+    if (note) revealNote(note.id);
+  }
+
+  async function togglePin() {
+    if (!active || pinning || store.isOfflineReadOnly || deleting) return;
+    pinning = true;
+    const { id, pinned } = active;
+    const result = await store.saveNoteQuietly(id, { pinned: !pinned });
+    pinning = false;
+    if (result.ok) pinErrors.delete(id);
+    else pinErrors.set(id, result.message);
+  }
+
+  function retry() {
+    if (!active || store.isOfflineReadOnly) return;
+    if (autosave.hasPending(active.id)) void autosave.flush(active.id);
+    else if (pinErrors.has(active.id)) void togglePin();
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || deleting || store.isOfflineReadOnly) return;
+    deleting = true;
+    const id = deleteTarget.id;
+    const index = visible.findIndex((note) => note.id === id);
+    const next = index < 0 ? visible[0] : visible[index + 1] ?? visible[index - 1];
+    await autosave.flush(id);
+    const wasSelected = store.selectedNoteId === id;
+    const result = await store.deleteNote(id, { quiet: true });
+    if (result !== null) {
+      await autosave.discard(id);
+      edits.delete(id);
+      statuses.delete(id);
+      pinErrors.delete(id);
+      if (wasSelected && !store.selectedNoteId) store.selectNote(next?.id ?? null);
+      if (!store.notes.length) mobilePane = 'list';
+    }
+    deleting = false;
+    deleteOpen = false;
+    if (result !== null && wasSelected) {
+      await tick();
+      if (canvas) canvas.focusListToggle();
+      else workspace.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
     }
   }
 
-  function handleCreateFolder(folderPath: string): void {
-    if (!extraFolders.includes(folderPath)) {
-      extraFolders = [...extraFolders, folderPath];
+  function handleKeydown(event: KeyboardEvent) {
+    if ((!event.ctrlKey && !event.metaKey) || event.altKey || store.commandPaletteOpen || deleteOpen || infoOpen) return;
+    if (event.key.toLowerCase() === 'f' && store.notes.length) {
+      event.preventDefault();
+      if (narrow) mobilePane = 'list';
+      else if (listHidden) toggleList();
+      void tick().then(() => list?.focusSearch());
+    }
+    if (event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (active && !store.isOfflineReadOnly) void autosave.flush(active.id);
     }
   }
 
-  async function handleSave(): Promise<void> {
-    if (!activeNote) return;
-    const normalizedFolder = normalizeFolderPath(draftFolder);
-    const shouldClearFolder = normalizedFolder === null && activeNote.folder !== null;
-    const updated = await store.updateNote(activeNote.id, {
-      title: draftTitle.trim() || activeNote.title,
-      content_markdown: draftContent,
-      tags: draftTags,
-      folder: normalizedFolder,
-      clear_folder: shouldClearFolder,
-    });
-    if (updated) {
-      draftTitle = updated.title;
-      draftContent = updated.content_markdown;
-      draftFolder = updated.folder ?? '';
-      draftTags = [...updated.tags];
-    }
+  function beforeUnload(event: BeforeUnloadEvent) {
+    if (!autosave.hasPending()) return;
+    void autosave.flush();
+    event.preventDefault();
+    event.returnValue = '';
   }
 
-  async function handleTogglePin(): Promise<void> {
-    if (!activeNote) return;
-    await store.updateNote(activeNote.id, { pinned: !activeNote.pinned });
-  }
-
-  async function handleDelete(): Promise<void> {
-    if (!activeNote) return;
-    const removedId = activeNote.id;
-    await store.deleteNote(removedId);
-    store.closeNoteTab(removedId);
-  }
-
-  async function handleWikiLinkClick(target: string, resolved: boolean): Promise<void> {
-    const existing = resolveNoteByTitle(store.notes, target);
-    if (existing) {
-      selectNote(existing.id);
-      return;
-    }
-    if (!resolved && !store.isOfflineReadOnly) {
-      await createNoteInFolder(activeNote?.folder ?? null, target);
-    }
-  }
-
-  async function handleCreateMissingNote(title: string): Promise<void> {
-    if (store.isOfflineReadOnly) return;
-    await createNoteInFolder(activeNote?.folder ?? null, title);
-  }
-
-  async function handleChecklistToggle(updatedMarkdown: string): Promise<void> {
-    draftContent = updatedMarkdown;
-    if (!activeNote || store.isOfflineReadOnly) return;
-    await store.updateNote(activeNote.id, { content_markdown: updatedMarkdown });
-  }
-
-  function handleToggleInspector(): void {
-    const next = !inspectorOpen;
-    inspectorOpen = next;
-    // Keep wide editor space on 1280px laptops when opening Inspector
-    if (next && typeof window !== 'undefined' && window.innerWidth < 1360) {
-      explorerOpen = false;
-    }
-  }
-
-  function handleToggleExplorer(): void {
-    const next = !explorerOpen;
-    explorerOpen = next;
-    if (next && typeof window !== 'undefined' && window.innerWidth < 1360) {
-      inspectorOpen = false;
-    }
-  }
+  onDestroy(() => {
+    destroyed = true;
+    void autosave.dispose().then(() => store.syncAfterQuietNoteWrites()).catch(console.error);
+  });
 </script>
 
-<section
-  class="vault-shell {explorerOpen ? '' : 'vault-shell--no-left'} {inspectorOpen && !graphMode
-    ? ''
-    : 'vault-shell--no-right'}"
-  aria-label="Bilgi Kasası Çalışma Alanı"
->
-  {#if explorerOpen}
-    <VaultExplorer
-      notes={store.notes}
-      activeNoteId={activeNote?.id ?? null}
-      {extraFolders}
-      readOnly={store.isOfflineReadOnly}
-      graphActive={graphMode}
-      onSelectNote={selectNote}
-      onCreateNote={(folder) => void createNoteInFolder(folder)}
-      onCreateFolder={handleCreateFolder}
-      onOpenFullGraph={() => (graphMode = !graphMode)}
-      onCollapse={handleToggleExplorer}
-    />
+<svelte:window onkeydown={handleKeydown} onbeforeunload={beforeUnload} />
+
+<section class="notes-workspace" class:single={narrow || listHidden || !store.notes.length}
+  aria-label="Notlar çalışma alanı" bind:this={workspace}>
+  {#if store.notes.length && (narrow ? mobilePane === 'list' : !listHidden)}
+    <NoteList bind:this={list} notes={visible} total={sorted.length} selectedId={active?.id ?? null} {folders} {tags}
+      readOnly={store.isOfflineReadOnly} {creating}
+      bind:query bind:scope bind:filter onSelect={(id) => revealNote(id, true)}
+      onCreate={() => void createNote()} onClear={clearFilters} />
   {/if}
 
-  <div class="vault-center">
-    {#if graphMode}
-      <div class="full-graph-pane">
-        <div class="full-graph-head">
-          <div class="row-inline">
-            {#if !explorerOpen}
-              <Button variant="secondary" onclick={handleToggleExplorer}>Gezgini aç</Button>
-            {/if}
-            <div>
-              <h1 class="full-graph-title">Tüm bilgi kasası grafiği</h1>
-              <p class="text-label">
-                Wiki bağlantıları (düz) ve ortak etiket ilişkileri (kesikli). Düğümleri sürükleyin veya tıklayarak nota gidin.
-              </p>
-            </div>
-          </div>
-          <Button variant="primary" onclick={() => (graphMode = false)}>
-            Editöre dön
+  {#if active && draft && (!narrow || mobilePane === 'canvas')}
+    {#key active.id}
+      <NoteCanvas bind:this={canvas} note={active} {draft} {folders} {existingTitles}
+        {sourceMode} readOnly={store.isOfflineReadOnly} busy={deleting} {narrow} {listHidden}
+        status={saveState.status} saveError={saveState.message}
+        onSource={() => (sourceMode = !sourceMode)} onToggleList={toggleList}
+        onPin={() => void togglePin()} onInfo={() => (infoOpen = true)}
+        onDelete={() => { deleteTarget = active; deleteOpen = true; }}
+        onRetry={retry} onChange={edit} onChecklist={toggleTask} onWikiLink={followWikiLink} />
+    {/key}
+  {:else if !store.notes.length}
+    <div class="empty">
+      <EmptyState title="Henüz not yok" description={store.isOfflineReadOnly ? 'Salt okunur' : undefined}>
+        {#snippet action()}
+          <Button variant="primary" disabled={store.isOfflineReadOnly || creating} onclick={() => void createNote()}>
+            İlk notunu oluştur
           </Button>
-        </div>
-
-        <KnowledgeGraph
-          notes={store.notes}
-          activeNoteId={activeNote?.id ?? null}
-          mode="full"
-          allFolders={folderTree.allFolderPaths}
-          {allTags}
-          readOnly={store.isOfflineReadOnly}
-          onSelectNote={selectNote}
-          onCreateMissingNote={(title) => void handleCreateMissingNote(title)}
-        />
-      </div>
-    {:else}
-      <VaultEditor
-        notes={store.notes}
-        {openTabNotes}
-        {activeNote}
-        allFolderPaths={folderTree.allFolderPaths}
-        {draftTitle}
-        {draftContent}
-        {draftFolder}
-        {draftTags}
-        {isDirty}
-        readOnly={store.isOfflineReadOnly}
-        showShortcutHints={store.showShortcutHints}
-        {explorerOpen}
-        {inspectorOpen}
-        {graphMode}
-        backlinksCount={backlinks.length}
-        outgoingCount={outgoing.length}
-        {scrollToSlug}
-        onDraftChange={(patch) => {
-          if (patch.title !== undefined) draftTitle = patch.title;
-          if (patch.content !== undefined) draftContent = patch.content;
-          if (patch.folder !== undefined) draftFolder = patch.folder;
-          if (patch.tags !== undefined) draftTags = patch.tags;
-        }}
-        onSwitchTab={selectNote}
-        onCloseTab={closeTab}
-        onSave={() => void handleSave()}
-        onTogglePin={() => void handleTogglePin()}
-        onDelete={() => void handleDelete()}
-        onCreateNote={() => void createNoteInFolder(null)}
-        onToggleExplorer={handleToggleExplorer}
-        onToggleInspector={handleToggleInspector}
-        onToggleGraph={() => (graphMode = !graphMode)}
-        onWikiLinkClick={(target, resolved) => void handleWikiLinkClick(target, resolved)}
-        onChecklistToggle={(md) => void handleChecklistToggle(md)}
-      />
-    {/if}
-  </div>
-
-  {#if inspectorOpen && !graphMode}
-    <VaultInspector
-      notes={store.notes}
-      {activeNote}
-      draftMarkdown={draftContent}
-      readOnly={store.isOfflineReadOnly}
-      onSelectNote={selectNote}
-      onCreateMissingNote={(title) => void handleCreateMissingNote(title)}
-      onSelectHeading={(slug) => {
-        scrollToSlug = null;
-        queueMicrotask(() => {
-          scrollToSlug = slug;
-        });
-      }}
-      onOpenFullGraph={() => (graphMode = true)}
-    />
+        {/snippet}
+      </EmptyState>
+    </div>
   {/if}
 </section>
 
+<Modal bind:open={deleteOpen} title="Not silinsin mi?"
+  description={`“${deleteTarget?.title ?? UNTITLED_NOTE_TITLE}” silinecek.`}>
+  {#snippet footer()}
+    <Button variant="secondary" disabled={deleting} onclick={() => (deleteOpen = false)}>Vazgeç</Button>
+    <Button variant="primary" disabled={deleting || store.isOfflineReadOnly} onclick={() => void confirmDelete()}>Notu sil</Button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={infoOpen} title="Not bilgileri">
+  {#if active}
+    <dl>
+      <dt>Oluşturulma</dt><dd>{formatDateTime(active.created_at)}</dd>
+      <dt>Son güncelleme</dt><dd>{formatDateTime(active.updated_at)}</dd>
+      <dt>Kelime</dt><dd>{stats.words}</dd>
+      <dt>Karakter</dt><dd>{stats.chars}</dd>
+      <dt>Okuma süresi</dt><dd>{stats.readingMinutes} dk</dd>
+    </dl>
+  {/if}
+</Modal>
+
 <style>
-  .vault-shell {
+  .notes-workspace {
     display: grid;
-    grid-template-columns: 240px minmax(0, 1fr) 272px;
-    min-height: calc(100vh - var(--topbar-h, 52px) - var(--s-5) * 2);
-    border: 1px solid var(--line);
-    border-radius: var(--r-lg);
-    background-color: var(--card);
-    overflow: hidden;
-    min-width: 0;
-    max-width: 100%;
+    grid-template-columns: clamp(280px, 24vw, 340px) minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
   }
-
-  .vault-shell--no-left {
-    grid-template-columns: minmax(0, 1fr) 272px;
-  }
-
-  .vault-shell--no-right {
-    grid-template-columns: 240px minmax(0, 1fr);
-  }
-
-  .vault-shell--no-left.vault-shell--no-right {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .vault-center {
-    min-width: 0;
-    max-width: 100%;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .full-graph-pane {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-4);
-    padding: var(--s-5);
-    min-width: 0;
-  }
-
-  .full-graph-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s-3);
-  }
-
-  .full-graph-title {
-    font-size: var(--t-h2);
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  @media (max-width: 960px) {
-    .vault-shell,
-    .vault-shell--no-left,
-    .vault-shell--no-right {
-      grid-template-columns: 1fr;
-    }
+  .single { grid-template-columns: minmax(0, 1fr); }
+  .empty { max-width: 720px; width: 100%; margin-inline: auto; padding-block: var(--s-7); }
+  .empty :global(.empty-state) { background: transparent; border: 0; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: var(--s-2) var(--s-4); }
+  dt { color: var(--muted); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  @media (max-width: 900px) {
+    .notes-workspace { grid-template-columns: minmax(0, 1fr); height: auto; }
   }
 </style>

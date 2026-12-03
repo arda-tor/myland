@@ -126,7 +126,7 @@
   }
 
   function openNote(noteId: string): void {
-    store.selectedNoteId = noteId;
+    store.selectNote(noteId, true);
     store.navigate('notes');
   }
 </script>

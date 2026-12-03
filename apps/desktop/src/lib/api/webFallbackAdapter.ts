@@ -1,6 +1,6 @@
 import { daysUntil, toIsoDate, todayIsoDate } from '../utils/dates.js';
 import type { Currency } from '../utils/money.js';
-import { normalizeFolderPath, validateFolderPath } from '../utils/vault.js';
+import { normalizeFolderPath, validateFolderPath } from '../notes/noteText.js';
 import {
   ClientApiError,
   OfflineReadOnlyError,

@@ -34,6 +34,12 @@ import {
   type PersonalServiceId,
   type ShellRoute,
 } from '../modules/registry.js';
+import type { NoteSaveResult } from '../notes/autosave.js';
+import { sortNotes } from '../notes/noteList.js';
+
+export type { NoteSaveResult } from '../notes/autosave.js';
+
+type WriteOptions = { quiet?: boolean };
 
 const THEME_STORAGE_KEY = 'myland.theme';
 const FAVORITES_STORAGE_KEY = 'myland.favorites';
@@ -104,7 +110,10 @@ export class MyLandAppStore {
   documents = $state<DocumentRecord[]>([]);
 
   selectedNoteId = $state<string | null>(null);
-  openNoteIds = $state<string[]>([]);
+  noteRevealRequest = $state<string | null>(null);
+  private notesChangedQuietly = false;
+  private noteRevision = 0;
+  private quietSaves = new Map<string, Promise<NoteSaveResult>>();
   commandPaletteOpen = $state(false);
   commandQuery = $state('');
   searchHits = $state<SearchHit[]>([]);
@@ -178,19 +187,9 @@ export class MyLandAppStore {
     this.quickCaptureFocusTick += 1;
   }
 
-  openNoteTab(noteId: string): void {
-    this.selectedNoteId = noteId;
-    if (!this.openNoteIds.includes(noteId)) {
-      this.openNoteIds = [...this.openNoteIds, noteId];
-    }
-  }
-
-  closeNoteTab(noteId: string): void {
-    const remaining = this.openNoteIds.filter((id) => id !== noteId);
-    this.openNoteIds = remaining;
-    if (this.selectedNoteId === noteId) {
-      this.selectedNoteId = remaining[remaining.length - 1] ?? null;
-    }
+  selectNote(id: string | null, reveal = false): void {
+    this.selectedNoteId = id;
+    this.noteRevealRequest = reveal ? id : null;
   }
 
   isFavorite(serviceId: PersonalServiceId): boolean {
@@ -223,7 +222,8 @@ export class MyLandAppStore {
   }
 
   async refreshLocalViews(): Promise<void> {
-    const [dashboard, tasks, habits, habitLogs, notes, transactions, subscriptions, documents] =
+    let noteRevision = this.noteRevision;
+    const [dashboard, tasks, habits, habitLogs, initialNotes, transactions, subscriptions, documents] =
       await Promise.all([
         this.client.getDashboardSummary(),
         this.client.listTasks(),
@@ -235,6 +235,12 @@ export class MyLandAppStore {
         this.client.listDocuments(),
       ]);
 
+    let notes = initialNotes;
+    // A quiet write may have updated the cache while the parallel reads were running.
+    while (noteRevision !== this.noteRevision) {
+      noteRevision = this.noteRevision;
+      notes = await this.client.listNotes();
+    }
     this.dashboard = dashboard;
     this.tasks = tasks;
     this.habits = habits;
@@ -244,17 +250,8 @@ export class MyLandAppStore {
     this.subscriptions = subscriptions;
     this.documents = documents;
 
-    const validNoteIds = new Set(notes.map((n) => n.id));
-    this.openNoteIds = this.openNoteIds.filter((id) => validNoteIds.has(id));
-
-    if (notes.length > 0 && (!this.selectedNoteId || !validNoteIds.has(this.selectedNoteId))) {
-      this.selectedNoteId = notes[0].id;
-    } else if (notes.length === 0) {
-      this.selectedNoteId = null;
-    }
-
-    if (this.selectedNoteId && !this.openNoteIds.includes(this.selectedNoteId)) {
-      this.openNoteIds = [...this.openNoteIds, this.selectedNoteId];
+    if (!notes.some((note) => note.id === this.selectedNoteId)) {
+      this.selectedNoteId = sortNotes(notes)[0]?.id ?? null;
     }
   }
 
@@ -298,7 +295,11 @@ export class MyLandAppStore {
     }
   }
 
-  private async runWrite<T>(action: () => Promise<T>, successMessage?: string): Promise<T | null> {
+  private async runWrite<T>(
+    action: () => Promise<T>,
+    successMessage?: string,
+    options?: WriteOptions,
+  ): Promise<T | null> {
     this.clearBanners();
     if (this.isOfflineReadOnly) {
       this.errorMessage = new OfflineReadOnlyError().message;
@@ -306,9 +307,13 @@ export class MyLandAppStore {
     }
     try {
       const result = await action();
-      await this.refreshLocalViews();
-      this.syncStatus = await this.client.getSyncStatus();
-      if (successMessage) {
+      if (options?.quiet) {
+        this.syncStatus = await this.client.getSyncStatus().catch(() => this.syncStatus);
+      } else {
+        await this.refreshLocalViews();
+        this.syncStatus = await this.client.getSyncStatus();
+      }
+      if (successMessage && !options?.quiet) {
         this.noticeMessage = successMessage;
       }
       return result;
@@ -402,11 +407,16 @@ export class MyLandAppStore {
   }
 
   // Notes
-  async createNote(req: CreateNoteRequest): Promise<Note | null> {
-    const note = await this.runWrite(() => this.client.createNote(req), 'Not oluşturuldu.');
-    if (note) {
-      this.selectedNoteId = note.id;
-    }
+  async createNote(req: CreateNoteRequest, options?: WriteOptions): Promise<Note | null> {
+    const note = await this.runWrite(async () => {
+      const created = await this.client.createNote(req);
+      if (options?.quiet) {
+        this.notes = [created, ...this.notes.filter((item) => item.id !== created.id)];
+        this.markQuietNoteWrite();
+      }
+      return created;
+    }, 'Not oluşturuldu.', options);
+    if (note) this.selectNote(note.id, !options?.quiet);
     return note;
   }
 
@@ -414,8 +424,59 @@ export class MyLandAppStore {
     return this.runWrite(() => this.client.updateNote(id, req), 'Not kaydedildi.');
   }
 
-  deleteNote(id: string): Promise<void | null> {
-    return this.runWrite(() => this.client.deleteNote(id), 'Not silindi.');
+  saveNoteQuietly(id: string, req: UpdateNoteRequest): Promise<NoteSaveResult> {
+    // Pin and text updates both return a full note. Serialize them to apply responses in order.
+    const save = (this.quietSaves.get(id) ?? Promise.resolve()).then(async (): Promise<NoteSaveResult> => {
+      if (this.isOfflineReadOnly) {
+        return { ok: false, offline: true, message: new OfflineReadOnlyError().message };
+      }
+      try {
+        const note = await this.client.updateNote(id, req);
+        this.notes = this.notes.map((item) => item.id === id ? note : item);
+        this.markQuietNoteWrite();
+        return { ok: true, note };
+      } catch (error) {
+        this.syncStatus = await this.client.getSyncStatus().catch(() => this.syncStatus);
+        return {
+          ok: false,
+          offline: error instanceof OfflineReadOnlyError || this.isOfflineReadOnly,
+          message: this.formatError(error),
+        };
+      }
+    }).finally(() => {
+      if (this.quietSaves.get(id) === save) this.quietSaves.delete(id);
+    });
+    this.quietSaves.set(id, save);
+    return save;
+  }
+
+  private markQuietNoteWrite(): void {
+    this.notesChangedQuietly = true;
+    this.noteRevision += 1;
+  }
+
+  async syncAfterQuietNoteWrites(): Promise<void> {
+    await Promise.all(this.quietSaves.values());
+    if (!this.notesChangedQuietly) return;
+    this.notesChangedQuietly = false;
+    try {
+      await this.refreshLocalViews();
+    } catch (error) {
+      this.notesChangedQuietly = true;
+      throw error;
+    }
+  }
+
+  deleteNote(id: string, options?: WriteOptions): Promise<void | null> {
+    return this.runWrite(async () => {
+      await this.quietSaves.get(id);
+      await this.client.deleteNote(id);
+      if (options?.quiet) {
+        this.notes = this.notes.filter((note) => note.id !== id);
+        if (this.selectedNoteId === id) this.selectNote(null);
+        this.markQuietNoteWrite();
+      }
+    }, 'Not silindi.', options);
   }
 
   // Finance & Subscriptions

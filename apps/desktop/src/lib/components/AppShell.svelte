@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import type { Snippet } from 'svelte';
   import ServiceIcon from './ServiceIcon.svelte';
   import { defaultModuleRegistry, type PersonalServiceId, type ShellRoute } from '../modules/registry.js';
@@ -19,7 +20,7 @@
     dashboard: 'Ana Panel',
     services: 'Hizmetler',
     tasks: 'Görevler ve Alışkanlıklar',
-    notes: 'Notlar ve Bilgi Kasası',
+    notes: 'Notlar',
     finance: 'Finans ve Abonelikler',
     documents: 'Belge ve Evrak Arşivi',
     settings: 'Ayarlar',
@@ -61,17 +62,28 @@
       documents: expiringDocs,
     };
   });
+  let compactViewport = $state(false);
+  const railOnNotes = $derived(store.route === 'notes' && compactViewport);
+  const sidebarCollapsed = $derived(store.sidebarCollapsed || railOnNotes);
+
+  onMount(() => {
+    const media = matchMedia('(min-width: 1440px)');
+    const update = () => (compactViewport = !media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  });
 </script>
 
-<div class="shell {store.sidebarCollapsed ? 'shell--collapsed' : ''}">
+<div class:shell--notes={store.route === 'notes'} class="shell {sidebarCollapsed ? 'shell--collapsed' : ''}">
   <aside
-    class="sidebar {store.sidebarCollapsed ? 'sidebar--collapsed' : ''}"
+    class="sidebar {sidebarCollapsed ? 'sidebar--collapsed' : ''}"
     aria-label="Ana gezinme"
   >
     <div class="sidebar__top">
       <div class="sidebar__brand">
         <div class="sidebar__mark" aria-hidden="true">ML</div>
-        {#if !store.sidebarCollapsed}
+        {#if !sidebarCollapsed}
           <div class="sidebar__brand-text">
             <span class="sidebar__title">MyLand</span>
             <span class="sidebar__subtitle">Komuta merkezi</span>
@@ -79,28 +91,30 @@
         {/if}
       </div>
 
-      <button
-        type="button"
-        class="rail-toggle"
-        aria-label={store.sidebarCollapsed ? 'Kenar çubuğunu genişlet' : 'Kenar çubuğunu daralt'}
-        aria-expanded={!store.sidebarCollapsed}
-        title={store.sidebarCollapsed ? 'Kenar çubuğunu genişlet' : 'Kenar çubuğunu daralt'}
-        onclick={() => store.toggleSidebar()}
-      >
-        <ServiceIcon
-          name={store.sidebarCollapsed ? 'panel-left-open' : 'panel-left-close'}
-          size={18}
-        />
-        {#if store.showShortcutHints && !store.sidebarCollapsed}
-          <kbd class="rail-kbd rail-kbd--tiny">[</kbd>
-        {/if}
-      </button>
+      {#if !railOnNotes}
+        <button
+          type="button"
+          class="rail-toggle"
+          aria-label={sidebarCollapsed ? 'Kenar çubuğunu genişlet' : 'Kenar çubuğunu daralt'}
+          aria-expanded={!sidebarCollapsed}
+          title={sidebarCollapsed ? 'Kenar çubuğunu genişlet' : 'Kenar çubuğunu daralt'}
+          onclick={() => store.toggleSidebar()}
+        >
+          <ServiceIcon
+            name={sidebarCollapsed ? 'panel-left-open' : 'panel-left-close'}
+            size={18}
+          />
+          {#if store.showShortcutHints && !sidebarCollapsed}
+            <kbd class="rail-kbd rail-kbd--tiny">[</kbd>
+          {/if}
+        </button>
+      {/if}
     </div>
 
     <div class="sidebar__capture">
       <button
         type="button"
-        class="quick-add-btn {store.sidebarCollapsed ? 'quick-add-btn--collapsed' : ''}"
+        class="quick-add-btn {sidebarCollapsed ? 'quick-add-btn--collapsed' : ''}"
         disabled={store.isOfflineReadOnly}
         title={store.isOfflineReadOnly
           ? 'Çevrimdışı salt okunur modda kapalı'
@@ -110,11 +124,11 @@
       >
         <span class="quick-add-btn__left">
           <ServiceIcon name="plus" size={18} />
-          {#if !store.sidebarCollapsed}
+          {#if !sidebarCollapsed}
             <span>Hızlı Ekle</span>
           {/if}
         </span>
-        {#if store.showShortcutHints && !store.sidebarCollapsed}
+        {#if store.showShortcutHints && !sidebarCollapsed}
           <kbd class="rail-kbd">C</kbd>
         {/if}
       </button>
@@ -122,7 +136,7 @@
 
     <nav class="sidebar__nav">
       <div class="sidebar__section">
-        {#if !store.sidebarCollapsed}
+        {#if !sidebarCollapsed}
           <p class="sidebar__heading">GENEL</p>
         {/if}
         <div class="sidebar__group">
@@ -135,11 +149,11 @@
           >
             <span class="nav-item__left">
               <ServiceIcon name="layout-grid" size={18} />
-              {#if !store.sidebarCollapsed}
+              {#if !sidebarCollapsed}
                 <span>Ana Panel</span>
               {/if}
             </span>
-            {#if store.showShortcutHints && !store.sidebarCollapsed}
+            {#if store.showShortcutHints && !sidebarCollapsed}
               <kbd class="rail-kbd">G D</kbd>
             {/if}
           </button>
@@ -153,11 +167,11 @@
           >
             <span class="nav-item__left">
               <ServiceIcon name="compass" size={18} />
-              {#if !store.sidebarCollapsed}
+              {#if !sidebarCollapsed}
                 <span>Hizmetler</span>
               {/if}
             </span>
-            {#if store.showShortcutHints && !store.sidebarCollapsed}
+            {#if store.showShortcutHints && !sidebarCollapsed}
               <kbd class="rail-kbd">G H</kbd>
             {/if}
           </button>
@@ -165,7 +179,7 @@
       </div>
 
       <div class="sidebar__section">
-        {#if !store.sidebarCollapsed}
+        {#if !sidebarCollapsed}
           <p class="sidebar__heading">HİZMETLER</p>
         {/if}
         <div class="sidebar__group">
@@ -180,11 +194,11 @@
             >
               <span class="nav-item__left">
                 <ServiceIcon name={service.icon} size={18} />
-                {#if !store.sidebarCollapsed}
+                {#if !sidebarCollapsed}
                   <span>{SHORT_NAMES[service.id]}</span>
                 {/if}
               </span>
-              {#if !store.sidebarCollapsed}
+              {#if !sidebarCollapsed}
                 <span class="nav-item__right">
                   {#if store.showShortcutHints}
                     <kbd class="rail-kbd">{SERVICE_SHORTCUTS[service.id]}</kbd>
@@ -215,7 +229,7 @@
         >
           <span class="nav-item__left">
             <ServiceIcon name={store.theme === 'dark' ? 'sun' : 'moon'} size={18} />
-            {#if !store.sidebarCollapsed}
+            {#if !sidebarCollapsed}
               <span>{store.theme === 'dark' ? 'Açık tema' : 'Koyu tema'}</span>
             {/if}
           </span>
@@ -230,11 +244,11 @@
         >
           <span class="nav-item__left">
             <ServiceIcon name="settings" size={18} />
-            {#if !store.sidebarCollapsed}
+            {#if !sidebarCollapsed}
               <span>Ayarlar</span>
             {/if}
           </span>
-          {#if store.showShortcutHints && !store.sidebarCollapsed}
+          {#if store.showShortcutHints && !sidebarCollapsed}
             <kbd class="rail-kbd">G S</kbd>
           {/if}
         </button>
@@ -754,6 +768,14 @@
     min-width: 0;
   }
 
+  .shell--notes .content { padding: 0; min-height: 0; }
+  .shell--notes .content__inner { max-width: none; height: 100%; }
+
+  @media (min-width: 901px) {
+    .shell--notes { height: 100dvh; min-height: 0; }
+    .shell--notes .shell__main { min-height: 0; }
+  }
+
   @media (max-width: 960px) {
     .topbar__date,
     .topbar__date-sep {
@@ -785,11 +807,58 @@
       margin-left: 0;
     }
 
+    .shell--notes .topbar { position: static; }
+
+    .shell--notes .sidebar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      align-items: center;
+      gap: var(--s-1);
+    }
+
+    .shell--notes .sidebar__top {
+      flex-direction: row;
+      justify-content: flex-start;
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+
+    .shell--notes .rail-toggle { margin-inline-start: auto; }
+    .shell--notes .sidebar__capture { grid-area: 1 / 3; }
+    .shell--notes .sidebar__footer { grid-area: 1 / 2; }
+    .shell--notes .sidebar__nav { grid-area: 2 / 1 / auto / -1; }
+    .shell--notes .sidebar__section,
+    .shell--notes .sidebar__group { display: contents; }
+
+    .shell--notes .sidebar__nav {
+      display: flex;
+      flex-flow: row wrap;
+      gap: var(--s-1);
+    }
+
+    .shell--notes .sidebar__heading,
+    .shell--notes .nav-item__right { display: none; }
+    .shell--notes .nav-item {
+      width: auto;
+      min-width: var(--btn-h);
+      padding-inline: var(--s-2);
+      font-size: var(--t-small);
+    }
+    .shell--notes .nav-item__left { gap: var(--s-2); }
+    .shell--notes .sidebar__footer { margin: 0; padding: 0; border: 0; }
+    .shell--notes .sidebar__footer-actions { flex-direction: row; }
+    .shell--notes .quick-add-btn--collapsed { min-width: var(--btn-h); }
+
     .topbar,
     .content,
     .banner {
       padding-left: var(--s-4);
       padding-right: var(--s-4);
     }
+  }
+
+  @media (max-width: 500px) {
+    .shell--notes .sidebar__subtitle,
+    .shell--notes .rail-kbd { display: none; }
   }
 </style>
