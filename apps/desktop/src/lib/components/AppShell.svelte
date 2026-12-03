@@ -19,7 +19,7 @@
     dashboard: 'Ana Panel',
     services: 'Hizmetler',
     tasks: 'Görevler ve Alışkanlıklar',
-    notes: 'Notlar ve Bilgi Kasası',
+    notes: 'Notlar',
     finance: 'Finans ve Abonelikler',
     documents: 'Belge ve Evrak Arşivi',
     settings: 'Ayarlar',
@@ -63,7 +63,7 @@
   });
 </script>
 
-<div class="shell {store.sidebarCollapsed ? 'shell--collapsed' : ''}">
+<div class:shell--notes={store.route === 'notes'} class="shell {store.sidebarCollapsed ? 'shell--collapsed' : ''}">
   <aside
     class="sidebar {store.sidebarCollapsed ? 'sidebar--collapsed' : ''}"
     aria-label="Ana gezinme"
@@ -785,11 +785,55 @@
       margin-left: 0;
     }
 
+    .shell--notes .sidebar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: var(--s-2);
+    }
+
+    .shell--notes .sidebar__top {
+      flex-direction: row;
+      justify-content: flex-start;
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+
+    .shell--notes .rail-toggle { margin-inline-start: auto; }
+    .shell--notes .sidebar__nav,
+    .shell--notes .sidebar__footer { grid-column: 1 / -1; }
+    .shell--notes .sidebar__section,
+    .shell--notes .sidebar__group { display: contents; }
+
+    .shell--notes .sidebar__nav {
+      display: flex;
+      flex-flow: row wrap;
+      gap: var(--s-1);
+    }
+
+    .shell--notes .sidebar__heading,
+    .shell--notes .nav-item__right { display: none; }
+    .shell--notes .nav-item {
+      width: auto;
+      min-width: var(--btn-h);
+      padding-inline: var(--s-2);
+      font-size: var(--t-small);
+    }
+    .shell--notes .nav-item__left { gap: var(--s-2); }
+    .shell--notes .sidebar__footer { margin-top: 0; padding-top: var(--s-1); }
+    .shell--notes .sidebar__footer-actions { flex-direction: row; }
+    .shell--notes .quick-add-btn--collapsed { min-width: var(--btn-h); }
+
     .topbar,
     .content,
     .banner {
       padding-left: var(--s-4);
       padding-right: var(--s-4);
     }
+  }
+
+  @media (max-width: 500px) {
+    .shell--notes .sidebar__subtitle,
+    .shell--notes .rail-kbd { display: none; }
   }
 </style>

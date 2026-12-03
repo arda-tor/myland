@@ -35,6 +35,7 @@ import {
   type ShellRoute,
 } from '../modules/registry.js';
 import type { NoteSaveResult } from '../notes/autosave.js';
+import { sortNotes } from '../notes/noteList.js';
 
 export type { NoteSaveResult } from '../notes/autosave.js';
 
@@ -109,7 +110,6 @@ export class MyLandAppStore {
   documents = $state<DocumentRecord[]>([]);
 
   selectedNoteId = $state<string | null>(null);
-  openNoteIds = $state<string[]>([]);
   noteRevealRequest = $state<string | null>(null);
   private notesChangedQuietly = false;
   private noteRevision = 0;
@@ -192,21 +192,6 @@ export class MyLandAppStore {
     this.noteRevealRequest = reveal ? id : null;
   }
 
-  openNoteTab(noteId: string): void {
-    this.selectedNoteId = noteId;
-    if (!this.openNoteIds.includes(noteId)) {
-      this.openNoteIds = [...this.openNoteIds, noteId];
-    }
-  }
-
-  closeNoteTab(noteId: string): void {
-    const remaining = this.openNoteIds.filter((id) => id !== noteId);
-    this.openNoteIds = remaining;
-    if (this.selectedNoteId === noteId) {
-      this.selectedNoteId = remaining[remaining.length - 1] ?? null;
-    }
-  }
-
   isFavorite(serviceId: PersonalServiceId): boolean {
     return this.favorites.includes(serviceId);
   }
@@ -265,17 +250,8 @@ export class MyLandAppStore {
     this.subscriptions = subscriptions;
     this.documents = documents;
 
-    const validNoteIds = new Set(notes.map((n) => n.id));
-    this.openNoteIds = this.openNoteIds.filter((id) => validNoteIds.has(id));
-
-    if (notes.length > 0 && (!this.selectedNoteId || !validNoteIds.has(this.selectedNoteId))) {
-      this.selectedNoteId = notes[0].id;
-    } else if (notes.length === 0) {
-      this.selectedNoteId = null;
-    }
-
-    if (this.selectedNoteId && !this.openNoteIds.includes(this.selectedNoteId)) {
-      this.openNoteIds = [...this.openNoteIds, this.selectedNoteId];
+    if (!notes.some((note) => note.id === this.selectedNoteId)) {
+      this.selectedNoteId = sortNotes(notes)[0]?.id ?? null;
     }
   }
 

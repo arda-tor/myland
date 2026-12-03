@@ -1,4 +1,4 @@
-import { slugifyHeading } from './vault.js';
+import { slugifyHeading } from '../notes/noteText.js';
 
 export interface MarkdownRenderOptions {
   /** Set of lowercase Turkish note titles that currently exist in the vault. */
@@ -17,42 +17,35 @@ function escapeHtml(raw: string): string {
 }
 
 function renderInline(rawLine: string, existingTitles?: ReadonlySet<string>): string {
-  // STRICT XSS SAFETY: Always escape raw HTML BEFORE applying any Markdown replacements.
-  let out = escapeHtml(rawLine);
-
-  // Inline code first so formatting inside backticks stays intact
-  const codeSpans: string[] = [];
-  out = out.replace(/`([^`]+)`/g, (_match, code: string) => {
-    const idx = codeSpans.length;
-    codeSpans.push(`<code>${code}</code>`);
-    return `\u0000CODE${idx}\u0000`;
-  });
-
-  // Wiki-links: [[Target]] or [[Target|Alias]]
-  out = out.replace(
-    /\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g,
-    (_match, rawTarget: string, rawAlias?: string) => {
-      const target = rawTarget.trim();
-      const label = (rawAlias ?? rawTarget).trim();
-      const resolved = existingTitles
-        ? existingTitles.has(target.toLocaleLowerCase('tr-TR'))
-        : true;
-      const cls = resolved ? 'md-wikilink md-wikilink--resolved' : 'md-wikilink md-wikilink--missing';
-      return `<button type="button" class="${cls}" data-wikilink="${target}" data-resolved="${resolved ? 'true' : 'false'}">${label}</button>`;
+  // Protect code and wiki links before applying formatting to the surrounding text.
+  // Escape every raw fragment, including text and attribute values inside these tokens.
+  const protectedSpans: string[] = [];
+  let out = '';
+  let offset = 0;
+  const tokens = /`([^`]+)`|\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g;
+  for (const match of rawLine.matchAll(tokens)) {
+    const [source, code, rawTarget, alias] = match;
+    out += escapeHtml(rawLine.slice(offset, match.index)).replace(/\u0000/g, '');
+    offset = match.index + source.length;
+    out += `\u0000SPAN${protectedSpans.length}\u0000`;
+    if (code !== undefined) {
+      protectedSpans.push(`<code>${escapeHtml(code)}</code>`);
+      continue;
     }
-  );
 
-  // Bold & italic
+    const target = rawTarget.trim();
+    const label = escapeHtml((alias ?? rawTarget).trim());
+    const resolved = existingTitles?.has(target.toLocaleLowerCase('tr-TR')) ?? true;
+    const cls = resolved ? 'md-wikilink md-wikilink--resolved' : 'md-wikilink md-wikilink--missing';
+    protectedSpans.push(
+      `<button type="button" class="${cls}" data-wikilink="${escapeHtml(target)}" data-resolved="${resolved}"${resolved ? '' : ' disabled'}>${label}</button>`
+    );
+  }
+  out += escapeHtml(rawLine.slice(offset)).replace(/\u0000/g, '');
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-
-  // Inline #tags (preceded by start of line or whitespace)
   out = out.replace(/(^|[\s(])#([a-zA-Z0-9çğıöşüÇĞİÖŞÜ_-]{1,36})/g, '$1<span class="md-tag">#$2</span>');
-
-  // Restore inline code spans
-  out = out.replace(/\u0000CODE(\d+)\u0000/g, (_match, idxStr: string) => {
-    return codeSpans[Number.parseInt(idxStr, 10)] ?? '';
-  });
+  out = out.replace(/\u0000SPAN(\d+)\u0000/g, (_, index: string) => protectedSpans[Number(index)] ?? '');
 
   return out;
 }
@@ -124,7 +117,7 @@ export function renderSafeMarkdown(markdown: string, options: MarkdownRenderOpti
       continue;
     }
 
-    // 2. Headings (#, ##, ###) with deterministic slugs matching extractOutline
+    // 2. Headings (#, ##, ###) with deterministic slugs
     const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
     if (headingMatch) {
       const level = headingMatch[1].length;
@@ -208,6 +201,21 @@ export function renderSafeMarkdown(markdown: string, options: MarkdownRenderOpti
         i += 1;
       }
       blocks.push(`<ul class="md-list">${items.join('')}</ul>`);
+      continue;
+    }
+
+    const orderedItem = /^\d+[.)]\s+(.+)$/;
+    const firstItem = orderedItem.exec(trimmed);
+    if (firstItem) {
+      const items: string[] = [];
+      const start = Number.parseInt(trimmed, 10);
+      let item: RegExpExecArray | null = firstItem;
+      while (item) {
+        items.push(`<li>${renderInline(item[1], existingTitles)}</li>`);
+        i += 1;
+        item = i < lines.length ? orderedItem.exec(lines[i].trim()) : null;
+      }
+      blocks.push(`<ol class="md-list" start="${start}">${items.join('')}</ol>`);
       continue;
     }
 

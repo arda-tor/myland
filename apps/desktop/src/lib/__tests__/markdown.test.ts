@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { renderSafeMarkdown } from '../utils/markdown.js';
-import { extractOutline } from '../utils/vault.js';
 
 describe('XSS-safe Obsidian Markdown renderer', () => {
   it('escapes malicious HTML/script payloads before formatting', () => {
@@ -11,6 +10,21 @@ describe('XSS-safe Obsidian Markdown renderer', () => {
     expect(html).not.toContain('<img ');
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('<strong>güvenli</strong>');
+  });
+
+  it('resolves a literal title containing an ampersand and escapes its markup', () => {
+    const html = renderSafeMarkdown('[[Tasarım & Kod|<b>bağlantı</b>]]', {
+      existingTitles: new Set(['tasarım & kod']),
+    });
+    expect(html).toContain('data-wikilink="Tasarım &amp; Kod" data-resolved="true"');
+    expect(html).toContain('&lt;b&gt;bağlantı&lt;/b&gt;');
+    expect(html).not.toContain('<b>');
+  });
+
+  it('renders ordered items with their starting number', () => {
+    expect(renderSafeMarkdown('3. Üçüncü\n4. Dördüncü')).toBe(
+      '<ol class="md-list" start="3"><li>Üçüncü</li><li>Dördüncü</li></ol>',
+    );
   });
 
   it('renders wiki-links (resolved vs missing), checklists, callouts, tables, and code blocks', () => {
@@ -35,10 +49,9 @@ describe('XSS-safe Obsidian Markdown renderer', () => {
     const existing = new Set(['mevcut not']);
     const html = renderSafeMarkdown(md, { existingTitles: existing, readOnly: false });
 
-    const outline = extractOutline(md);
-    expect(html).toContain(`id="${outline[0].slug}"`);
+    expect(html).toContain('id="h-ozet-baslik"');
     expect(html).toContain('data-wikilink="Mevcut Not" data-resolved="true">Kısa Ad</button>');
-    expect(html).toContain('data-wikilink="Eksik Not" data-resolved="false">Eksik Not</button>');
+    expect(html).toContain('data-wikilink="Eksik Not" data-resolved="false" disabled>Eksik Not</button>');
     expect(html).toContain('class="md-tag">#etiket</span>');
     expect(html).toContain('data-task-line="5"');
     expect(html).toContain('data-task-line="6" checked');

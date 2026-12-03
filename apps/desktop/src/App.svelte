@@ -182,7 +182,7 @@
     if (item.id.startsWith('hit:')) {
       const [, mod, entityId] = item.id.split(':');
       if (mod === 'notes' && entityId) {
-        store.selectedNoteId = entityId;
+        store.selectNote(entityId, true);
       }
       if (mod === 'tasks' || mod === 'notes' || mod === 'finance' || mod === 'documents') {
         store.navigate(mod);
