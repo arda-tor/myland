@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Note } from '../api/client.js';
-import { collectFolders, collectTags, filterNotes, sortNotes } from '../notes/noteList.js';
+import { collectFolders, collectTags, filterNotes, groupNotes, sortNotes } from '../notes/noteList.js';
 
 function note(id: string, fields: Partial<Note>): Note {
   return {
@@ -41,4 +41,20 @@ describe('Notes list', () => {
     expect(collectFolders([notes[0]])).toEqual(['İş', 'İş/Sunucu']);
     expect(collectTags([...notes, notes[0]])).toEqual(['Gezi', 'Günlük']);
   });
+  it('groups pinned and recent notes by local calendar day without duplicates', () => {
+    const now = new Date(2026, 2, 20, 12);
+    const example = (id: string, day: number, pinned = false) => note(id, {
+      updated_at: new Date(2026, 2, day, 9).toISOString(),
+      pinned,
+    });
+    const grouped = groupNotes([
+      example('old', 0), example('month', 5), example('week', 14),
+      example('yesterday', 19), example('today', 20), example('pin', 20, true),
+    ], now);
+    expect(grouped.map(({ label, notes }) => [label, notes.map(({ id }) => id)])).toEqual([
+      ['Sabitlenenler', ['pin']], ['Bugün', ['today']], ['Dün', ['yesterday']],
+      ['Son 7 gün', ['week']], ['Bu ay', ['month']], ['Daha eski', ['old']],
+    ]);
+  });
+
 });

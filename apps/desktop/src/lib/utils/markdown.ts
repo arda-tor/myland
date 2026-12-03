@@ -1,3 +1,4 @@
+import { bulletPattern, calloutPattern, headingPattern, isTableSeparator, orderedPattern, type MdBlock } from '../notes/blocks.js';
 import { slugifyHeading } from '../notes/noteText.js';
 
 export interface MarkdownRenderOptions {
@@ -57,17 +58,6 @@ const CALLOUT_LABELS: Record<string, { label: string; kind: string }> = {
   IMPORTANT: { label: 'Önemli', kind: 'important' },
 };
 
-function isTableSeparator(line: string): boolean {
-  const trimmed = line.trim();
-  if (!trimmed.includes('|')) return false;
-  const cells = trimmed
-    .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .split('|')
-    .map((c) => c.trim());
-  return cells.length >= 2 && cells.every((c) => /^:?-{3,}:?$/.test(c));
-}
-
 function splitTableRow(line: string): string[] {
   return line
     .trim()
@@ -82,7 +72,7 @@ function splitTableRow(line: string): string[] {
  * callouts (`> [!NOTE|TIP|WARNING|IMPORTANT]`), Markdown tables, fenced code blocks with
  * language badge + copy button, inline `#tag` chips, and deterministic heading anchor IDs.
  */
-export function renderSafeMarkdown(markdown: string, options: MarkdownRenderOptions = {}): string {
+export function renderSafeMarkdown(markdown: string, options: MarkdownRenderOptions = {}, lineOffset = 0): string {
   const lines = markdown.split(/\r?\n/);
   const blocks: string[] = [];
   const slugCounts = new Map<string, number>();
@@ -118,14 +108,14 @@ export function renderSafeMarkdown(markdown: string, options: MarkdownRenderOpti
     }
 
     // 2. Headings (#, ##, ###) with deterministic slugs
-    const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+    const headingMatch = headingPattern.exec(trimmed);
     if (headingMatch) {
       const level = headingMatch[1].length;
       const textRaw = headingMatch[2].trim();
       const baseSlug = slugifyHeading(textRaw);
       const seen = slugCounts.get(baseSlug) ?? 0;
       slugCounts.set(baseSlug, seen + 1);
-      const id = seen === 0 ? `h-${baseSlug}` : `h-${baseSlug}-${seen + 1}`;
+      const id = lineOffset ? `h-${baseSlug}-line-${i + lineOffset}` : seen === 0 ? `h-${baseSlug}` : `h-${baseSlug}-${seen + 1}`;
       const tag = level === 1 ? 'h2' : level === 2 ? 'h3' : 'h4';
       blocks.push(`<${tag} id="${id}" class="md-heading md-heading--${level}">${renderInline(textRaw, existingTitles)}</${tag}>`);
       i += 1;
@@ -134,7 +124,7 @@ export function renderSafeMarkdown(markdown: string, options: MarkdownRenderOpti
 
     // 3. Callouts or Blockquotes (`> [!TIP] ...`)
     if (trimmed.startsWith('>')) {
-      const calloutMatch = /^>\s*\[!(NOTE|TIP|WARNING|IMPORTANT)\](?:\s+(.*))?$/i.exec(trimmed);
+      const calloutMatch = calloutPattern.exec(trimmed);
       if (calloutMatch) {
         const key = calloutMatch[1].toUpperCase();
         const meta = CALLOUT_LABELS[key] ?? CALLOUT_LABELS.NOTE;
@@ -183,9 +173,9 @@ export function renderSafeMarkdown(markdown: string, options: MarkdownRenderOpti
     }
 
     // 5. Interactive checklist or bullet list
-    if (/^[-*]\s+/.test(trimmed)) {
+    if (bulletPattern.test(trimmed)) {
       const items: string[] = [];
-      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+      while (i < lines.length && bulletPattern.test(lines[i].trim())) {
         const lineText = lines[i].trim();
         const taskMatch = /^[-*]\s+\[([ xX])\]\s+(.*)$/.exec(lineText);
         if (taskMatch) {
@@ -193,10 +183,10 @@ export function renderSafeMarkdown(markdown: string, options: MarkdownRenderOpti
           const checkedAttr = checked ? ' checked' : '';
           const textHtml = renderInline(taskMatch[2], existingTitles);
           items.push(
-            `<li class="md-task-item ${checked ? 'md-task-item--done' : ''}"><label class="md-task-label"><input type="checkbox" class="md-task-checkbox" data-task-line="${i}"${checkedAttr}${disabledAttr} /><span>${textHtml}</span></label></li>`
+            `<li class="md-task-item ${checked ? 'md-task-item--done' : ''}"><label class="md-task-label"><input type="checkbox" class="md-task-checkbox" data-task-line="${i + lineOffset}"${checkedAttr}${disabledAttr} /><span>${textHtml}</span></label></li>`
           );
         } else {
-          items.push(`<li>${renderInline(lineText.slice(2), existingTitles)}</li>`);
+          items.push(`<li>${renderInline(lineText.replace(bulletPattern, ''), existingTitles)}</li>`);
         }
         i += 1;
       }
@@ -204,8 +194,7 @@ export function renderSafeMarkdown(markdown: string, options: MarkdownRenderOpti
       continue;
     }
 
-    const orderedItem = /^\d+[.)]\s+(.+)$/;
-    const firstItem = orderedItem.exec(trimmed);
+    const firstItem = orderedPattern.exec(trimmed);
     if (firstItem) {
       const items: string[] = [];
       const start = Number.parseInt(trimmed, 10);
@@ -213,7 +202,7 @@ export function renderSafeMarkdown(markdown: string, options: MarkdownRenderOpti
       while (item) {
         items.push(`<li>${renderInline(item[1], existingTitles)}</li>`);
         i += 1;
-        item = i < lines.length ? orderedItem.exec(lines[i].trim()) : null;
+        item = i < lines.length ? orderedPattern.exec(lines[i].trim()) : null;
       }
       blocks.push(`<ol class="md-list" start="${start}">${items.join('')}</ol>`);
       continue;
@@ -225,4 +214,11 @@ export function renderSafeMarkdown(markdown: string, options: MarkdownRenderOpti
   }
 
   return blocks.join('\n');
+}
+
+export function renderMarkdownBlock(
+  block: MdBlock,
+  { lineOffset = block.startLine, ...options }: MarkdownRenderOptions & { lineOffset?: number } = {},
+): string {
+  return renderSafeMarkdown(block.source, options, lineOffset);
 }

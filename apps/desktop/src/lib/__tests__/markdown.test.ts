@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { renderSafeMarkdown } from '../utils/markdown.js';
+import { splitBlocks } from '../notes/blocks.js';
+import { renderMarkdownBlock, renderSafeMarkdown } from '../utils/markdown.js';
 
 describe('XSS-safe Obsidian Markdown renderer', () => {
   it('escapes malicious HTML/script payloads before formatting', () => {
@@ -63,4 +64,13 @@ describe('XSS-safe Obsidian Markdown renderer', () => {
     const readOnlyHtml = renderSafeMarkdown('- [ ] Salt okunur madde', { readOnly: true });
     expect(readOnlyHtml).toContain('disabled');
   });
+  it('renders an individual block safely with absolute checklist line numbers', () => {
+    const [, block] = splitBlocks('# Başlık\r\n\r\n- [ ] <img src=x>\r\n- [x] İkinci');
+    const html = renderMarkdownBlock(block, { readOnly: true });
+    expect(html).toContain('data-task-line="2" disabled');
+    expect(html).toContain('data-task-line="3" checked disabled');
+    expect(html).toContain('&lt;img src=x&gt;');
+    expect(html).not.toContain('<img');
+  });
+
 });

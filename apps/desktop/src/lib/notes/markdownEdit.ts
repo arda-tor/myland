@@ -1,6 +1,6 @@
 export type FormatKind = 'heading' | 'bold' | 'italic' | 'bullet' | 'task' | 'code';
 
-export function applyFormat(value: string, selStart: number, selEnd: number, kind: FormatKind) {
+export function applyFormat(value: string, selStart: number, selEnd: number, kind: FormatKind, inline = false) {
   const selection = value.slice(selStart, selEnd);
   const marker = { heading: '## ', bullet: '- ', task: '- [ ] ' } as const;
   if (kind === 'heading' || kind === 'bullet' || kind === 'task') {
@@ -14,10 +14,19 @@ export function applyFormat(value: string, selStart: number, selEnd: number, kin
       selEnd: selEnd + prefix.length * lines.length,
     };
   }
-  const fence = kind === 'code' && selection.includes('\n');
+  const fence = !inline && kind === 'code' && selection.includes('\n');
   const wrapper = kind === 'bold' ? '**' : kind === 'italic' ? '*' : '`';
   const before = fence ? '```\n' : wrapper;
   const after = fence ? '\n```' : wrapper;
+  if (!fence && selStart >= wrapper.length &&
+      value.slice(selStart - wrapper.length, selStart) === wrapper &&
+      value.slice(selEnd, selEnd + wrapper.length) === wrapper) {
+    return {
+      value: value.slice(0, selStart - wrapper.length) + selection + value.slice(selEnd + wrapper.length),
+      selStart: selStart - wrapper.length,
+      selEnd: selEnd - wrapper.length,
+    };
+  }
   return {
     value: value.slice(0, selStart) + before + selection + after + value.slice(selEnd),
     selStart: selStart + before.length,

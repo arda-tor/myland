@@ -26,9 +26,8 @@
     catch { /* Storage can be disabled. */ }
   }
 
-  let mode = $state<'write' | 'read'>(readPreference('mode') === 'read' ? 'read' : 'write');
   let listHidden = $state(readPreference('listHidden') === 'true');
-  let formatStrip = $state(readPreference('formatStrip') === 'true');
+  let sourceMode = $state(false);
   let narrow = $state(false);
   let mobilePane = $state<'list' | 'canvas'>('list');
   let query = $state('');
@@ -41,6 +40,7 @@
   let deleteTarget = $state<Note | null>(null);
   let infoOpen = $state(false);
   let canvas = $state<NoteCanvas>();
+  let list = $state<NoteList>();
   let workspace: HTMLElement;
   let previousId: string | undefined;
   let destroyed = false;
@@ -91,6 +91,10 @@
   });
 
   $effect(() => {
+    if (store.isOfflineReadOnly) sourceMode = false;
+  });
+
+  $effect(() => {
     const id = active?.id;
     const first = sorted[0]?.id;
     const requested = store.noteRevealRequest;
@@ -103,6 +107,7 @@
       }
       if (!id && first && !deleting) store.selectNote(first);
       if (id !== previousId) {
+        sourceMode = false;
         if (previousId) void autosave.flush(previousId);
         previousId = id;
       }
@@ -120,11 +125,6 @@
     store.selectNote(id);
     mobilePane = 'canvas';
     if (focus && narrow) void tick().then(() => canvas?.focusListToggle());
-  }
-
-  function setMode(next: 'write' | 'read') {
-    mode = next;
-    writePreference('mode', next);
   }
 
   function toggleList() {
@@ -157,7 +157,7 @@
     scope = 'all';
     if (filter?.kind === 'tag') filter = null;
     edits.set(note.id, { title: '' });
-    setMode('write');
+    sourceMode = false;
     revealNote(note.id);
     await tick();
     canvas?.focusTitle();
@@ -229,9 +229,17 @@
   }
 
   function handleKeydown(event: KeyboardEvent) {
-    if ((!event.ctrlKey && !event.metaKey) || event.key.toLowerCase() !== 's') return;
-    event.preventDefault();
-    if (active && !store.isOfflineReadOnly) void autosave.flush(active.id);
+    if ((!event.ctrlKey && !event.metaKey) || event.altKey || store.commandPaletteOpen || deleteOpen || infoOpen) return;
+    if (event.key.toLowerCase() === 'f' && store.notes.length) {
+      event.preventDefault();
+      if (narrow) mobilePane = 'list';
+      else if (listHidden) toggleList();
+      void tick().then(() => list?.focusSearch());
+    }
+    if (event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (active && !store.isOfflineReadOnly) void autosave.flush(active.id);
+    }
   }
 
   function beforeUnload(event: BeforeUnloadEvent) {
@@ -252,7 +260,7 @@
 <section class="notes-workspace" class:single={narrow || listHidden || !store.notes.length}
   aria-label="Notlar çalışma alanı" bind:this={workspace}>
   {#if store.notes.length && (narrow ? mobilePane === 'list' : !listHidden)}
-    <NoteList notes={visible} selectedId={active?.id ?? null} {folders} {tags}
+    <NoteList bind:this={list} notes={visible} total={sorted.length} selectedId={active?.id ?? null} {folders} {tags}
       readOnly={store.isOfflineReadOnly} {creating}
       bind:query bind:scope bind:filter onSelect={(id) => revealNote(id, true)}
       onCreate={() => void createNote()} onClear={clearFilters} />
@@ -261,12 +269,9 @@
   {#if active && draft && (!narrow || mobilePane === 'canvas')}
     {#key active.id}
       <NoteCanvas bind:this={canvas} note={active} {draft} {folders} {existingTitles}
-        {mode} readOnly={store.isOfflineReadOnly} busy={deleting} {narrow} {listHidden} {formatStrip}
+        {sourceMode} readOnly={store.isOfflineReadOnly} busy={deleting} {narrow} {listHidden}
         status={saveState.status} saveError={saveState.message}
-        onMode={setMode} onToggleList={toggleList} onToggleFormat={() => {
-          formatStrip = !formatStrip;
-          writePreference('formatStrip', String(formatStrip));
-        }}
+        onSource={() => (sourceMode = !sourceMode)} onToggleList={toggleList}
         onPin={() => void togglePin()} onInfo={() => (infoOpen = true)}
         onDelete={() => { deleteTarget = active; deleteOpen = true; }}
         onRetry={retry} onChange={edit} onChecklist={toggleTask} onWikiLink={followWikiLink} />
@@ -307,12 +312,12 @@
 <style>
   .notes-workspace {
     display: grid;
-    grid-template-columns: minmax(260px, 280px) minmax(0, 1fr);
-    height: calc(100dvh - var(--topbar-h) - 2 * var(--s-5));
+    grid-template-columns: clamp(280px, 24vw, 340px) minmax(0, 1fr);
+    height: 100%;
     min-height: 0;
   }
   .single { grid-template-columns: minmax(0, 1fr); }
-  .empty { max-width: 70ch; width: 100%; margin-inline: auto; padding-block: var(--s-7); }
+  .empty { max-width: 720px; width: 100%; margin-inline: auto; padding-block: var(--s-7); }
   .empty :global(.empty-state) { background: transparent; border: 0; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: var(--s-2) var(--s-4); }
   dt { color: var(--muted); }

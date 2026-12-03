@@ -102,17 +102,18 @@ export function computeNoteStats(markdown: string): NoteStats {
  * Toggles a Markdown checklist line (`- [ ]` <-> `- [x]`) at the given 0-based line index.
  */
 export function toggleMarkdownChecklistLine(markdown: string, lineIndex: number): string {
-  const lines = markdown.split(/\r?\n/);
-  if (lineIndex < 0 || lineIndex >= lines.length) {
+  const lines = markdown.split(/(\r?\n)/);
+  const index = lineIndex * 2;
+  if (!Number.isInteger(lineIndex) || index < 0 || index >= lines.length) {
     return markdown;
   }
-  const line = lines[lineIndex];
+  const line = lines[index];
   if (/^(\s*[-*]\s+)\[ \](\s+.*)$/.test(line)) {
-    lines[lineIndex] = line.replace(/^(\s*[-*]\s+)\[ \](\s+.*)$/, '$1[x]$2');
+    lines[index] = line.replace(/^(\s*[-*]\s+)\[ \](\s+.*)$/, '$1[x]$2');
   } else if (/^(\s*[-*]\s+)\[[xX]\](\s+.*)$/.test(line)) {
-    lines[lineIndex] = line.replace(/^(\s*[-*]\s+)\[[xX]\](\s+.*)$/, '$1[ ]$2');
+    lines[index] = line.replace(/^(\s*[-*]\s+)\[[xX]\](\s+.*)$/, '$1[ ]$2');
   }
-  return lines.join('\n');
+  return lines.join('');
 }
 
 export const UNTITLED_NOTE_TITLE = 'Başlıksız not';

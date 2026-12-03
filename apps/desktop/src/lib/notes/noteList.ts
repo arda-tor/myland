@@ -36,3 +36,20 @@ export function collectFolders(notes: readonly Note[]): string[] {
 export function collectTags(notes: readonly Note[]): string[] {
   return [...new Set(notes.flatMap((note) => note.tags))].sort((a, b) => a.localeCompare(b, 'tr'));
 }
+
+export function groupNotes(notes: readonly Note[], now = new Date()): { label: string; notes: Note[] }[] {
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const yesterday = new Date(midnight);
+  const week = new Date(midnight);
+  yesterday.setDate(yesterday.getDate() - 1);
+  week.setDate(week.getDate() - 6);
+  const month = new Date(now.getFullYear(), now.getMonth(), 1);
+  const groups = ['Sabitlenenler', 'Bugün', 'Dün', 'Son 7 gün', 'Bu ay', 'Daha eski']
+    .map((label) => ({ label, notes: [] as Note[] }));
+  for (const note of sortNotes(notes)) {
+    const date = Date.parse(note.updated_at);
+    const index = note.pinned ? 0 : date >= +midnight ? 1 : date >= +yesterday ? 2 : date >= +week ? 3 : date >= +month ? 4 : 5;
+    groups[index].notes.push(note);
+  }
+  return groups.filter((group) => group.notes.length);
+}
